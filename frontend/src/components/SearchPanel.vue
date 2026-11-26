@@ -135,11 +135,13 @@ defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
   min-width: 260px;
   max-width: calc(100vw - 24px);
 
-  background: white;
+  background: var(--unr-white);
   border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 2px 12px rgba(15, 24, 34, 0.2);
 
   padding: 8px;
+  font-family: var(--font-body);
+  color: var(--unr-black);
 }
 
 .field {
@@ -151,18 +153,32 @@ defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
 
 .label {
   width: 36px;
+  font-family: var(--font-body);
   font-size: 13px;
-  color: #555;
+  color: var(--unr-blue);
 }
 
 .search-input {
   flex: 1;
   height: 40px;
   box-sizing: border-box;
+  font-family: var(--font-body);
   font-size: 16px;
+  color: var(--unr-black);
+  background: var(--unr-white);
   padding: 0 12px;
   border-radius: 6px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--unr-silver);
+}
+
+.search-input::placeholder {
+  color: var(--unr-blue);
+  opacity: 0.6;
+}
+
+.search-input:focus-visible {
+  outline: 2px solid var(--unr-blue);
+  outline-offset: 1px;
 }
 
 .dropdown {
@@ -171,18 +187,20 @@ defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
   padding: 4px 0;
   max-height: 240px;
   overflow-y: auto;
-  border: 1px solid #ddd;
+  border: 1px solid var(--unr-silver);
   border-radius: 6px;
-  background: white;
+  background: var(--unr-white);
 }
 
 .item {
+  font-family: var(--font-body);
   padding: 10px 12px;
   cursor: pointer;
   font-size: 15px;
+  color: var(--unr-black);
 }
 
 .item:hover {
-  background: #eef6fd;
+  background: var(--unr-silver);
 }
 </style>
