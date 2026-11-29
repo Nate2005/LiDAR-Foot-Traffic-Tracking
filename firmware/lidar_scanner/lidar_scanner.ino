@@ -3,41 +3,9 @@
 #include <HTTPClient.h>
 #include <ESP32Servo.h>
 
-const int BUTTON_PIN = 0;
-
-// WiFi and API details
+/* ---------- WIFI ---------- */
 const char* WIFI_NAME = "";
 const char* WIFI_PASSWORD = "";
-const char* API_URL = "https://unrwalkingmap.com/data/";
-const char* API_KEY = "";
-const char* SENSOR = "test";
-
-const unsigned long SEND_INTERVAL_MS = 10000;
-unsigned long lastSend = 0;
-
-// Servo details
-const int SERVO_PIN = 18;
-const int MIN_ANGLE = 45;
-const int MAX_ANGLE = 135;
-const int STEP_DELAY_MS = 15;
-
-Servo servo;
-
-// LiDAR details
-struct ScanPoint {
-  uint8_t angle;
-  uint16_t distanceCm;
-  uint16_t strength;
-  bool valid;
-};
-const int NUM_POINTS = MAX_ANGLE - MIN_ANGLE + 1;
-ScanPoint scan[NUM_POINTS];
-
-const int LIDAR_RX_PIN = 16;
-const int LIDAR_TX_PIN = 17;
-const int LIDAR_READ_INTERVAL_MS = 100;
-
-HardwareSerial lidar(2);
 
 void connectWIFI() {
   delay(500);
@@ -72,6 +40,11 @@ void connectWIFI() {
 //   }
 // }
 
+/* ---------- API ---------- */
+const char* API_URL = "https://unrwalkingmap.com/data/";
+const char* API_KEY = "";
+const char* SENSOR = "test";
+
 bool postReading(const char* sensor, float value) {
   // Creates and handles HTTPS connection.
   WiFiClientSecure client;
@@ -100,6 +73,30 @@ bool postReading(const char* sensor, float value) {
   http.end();
   return code == 201;
 }
+
+/* ---------- Servo ---------- */
+const int SERVO_PIN = 18;
+const int MIN_ANGLE = 45;
+const int MAX_ANGLE = 135;
+const int STEP_DELAY_MS = 15;
+
+Servo servo;
+
+/* ---------- TF Luna LiDAR ---------- */
+struct ScanPoint {
+  uint8_t angle;
+  uint16_t distanceCm;
+  uint16_t strength;
+  bool valid;
+};
+const int NUM_POINTS = MAX_ANGLE - MIN_ANGLE + 1;
+ScanPoint scan[NUM_POINTS];
+
+const int LIDAR_RX_PIN = 16;
+const int LIDAR_TX_PIN = 17;
+const int LIDAR_READ_INTERVAL_MS = 100;
+
+HardwareSerial lidar(2);
 
 // Get readings from TF-Luna LiDAR scanner
 uint16_t distanceCm = 0;
@@ -161,6 +158,33 @@ void runScan() {
     Serial.printf("%u,%u,%u,%d\n", scan[i].angle, scan[i].distanceCm, scan[i].strength, scan[i].valid);
   }
 }
+
+/* ---------- Data Processing ---------- */
+enum TrafficLevel { TRAFFIC_LOW, TRAFFIC_MEDIUM, TRAFFIC_HIGH };
+
+const int LOW_TRAFFIC_CM = 150;  // 150cm ~ 5ft
+const int HIGH_TRAFFIC_CM = 90;  // 90cm ~ 3ft
+
+TrafficLevel processLidarData() {
+  uint32_t distanceSum = 0;
+  int validCount = 0;
+
+  for (int i = 0; i < NUM_POINTS; i++) {
+    if (!scan[i].valid) continue;
+    distanceSum += scan[i].distanceCm;
+    validCount++;
+  }
+
+  if (validCount == 0) return TRAFFIC_LOW;  // no usable data
+
+  uint16_t avgDistance = distanceSum / validCount;
+
+  if (avgDistance <= HIGH_TRAFFIC_CM) return TRAFFIC_HIGH;
+  if (avgDistance < LOW_TRAFFIC_CM) return TRAFFIC_MEDIUM;
+  return TRAFFIC_LOW;
+}
+
+const int BUTTON_PIN = 0;
 
 void setup() {
   pinMode(BUTTON_PIN, INPUT_PULLUP);
