@@ -24,6 +24,7 @@ export async function createMap(
 
   maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs')
 
+  
 
   //bounries so that the user cant see the map
   //also includes the starting point be the quad
@@ -37,6 +38,36 @@ export async function createMap(
     maxZoom: 19,
     attributionControl: false
   })
+
+if (map.isStyleLoaded()) {
+  addGraphLayers(map)
+} else {
+  map.once('load', () => addGraphLayers(map))
+}
+
+function addGraphLayers(map: maplibregl.Map) {
+  map.addSource('campus-graph-edges', {
+    type: 'geojson',
+    data: '/campus_graph_edges.geojson'
+  })
+  map.addLayer({
+    id: 'campus-graph-edges',
+    type: 'line',
+    source: 'campus-graph-edges',
+    paint: { 'line-color': '#1500ff', 'line-width': 2 }
+  })
+
+  map.addSource('campus-graph', {
+    type: 'geojson',
+    data: '/campus_graph_connected.geojson'
+  })
+  map.addLayer({
+    id: 'campus-graph-nodes',
+    type: 'circle',
+    source: 'campus-graph',
+    paint: { 'circle-radius': 3, 'circle-color': '#000000' }
+  })
+}
 
   map.setMaxBounds([
     [-119.83, 39.53],
