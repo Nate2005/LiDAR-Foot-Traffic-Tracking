@@ -4,8 +4,8 @@
 #include <ESP32Servo.h>
 
 /* ---------- WIFI ---------- */
-const char* WIFI_NAME = "";
-const char* WIFI_PASSWORD = "";
+const char* WIFI_NAME = "Nathan";
+const char* WIFI_PASSWORD = "0mfa34v7dwfd";
 
 void connectWIFI() {
   delay(500);
@@ -42,10 +42,10 @@ void connectWIFI() {
 
 /* ---------- API ---------- */
 const char* API_URL = "https://unrwalkingmap.com/data/";
-const char* API_KEY = "";
+const char* API_KEY = "7a1b095a80acadb2ccc8d3e7d5514d744e70a54c1c0772edbea0dc9382a54cb6";
 const char* SENSOR = "test";
 
-bool postReading(const char* sensor, float value) {
+bool postReading(const char* sensor, int value) {
   // Creates and handles HTTPS connection.
   WiFiClientSecure client;
   client.setInsecure();
@@ -62,7 +62,7 @@ bool postReading(const char* sensor, float value) {
 
   // Creates json formatted row for the API endpoint.
   char body[96];
-  snprintf(body, sizeof(body), "{\"sensor\":\"%s\",\"value\":%.2f}", sensor, value);
+  snprintf(body, sizeof(body), "{\"sensor\":\"%s\",\"value\":%d}", sensor, value);
 
   int code = http.POST(body);
   Serial.printf("POST %s -> %d\n", body, code);
@@ -151,12 +151,6 @@ void runScan() {
   }
 
   servo.write(90);
-
-  // Dump results
-  Serial.println("angle,distance_cm,strength,valid");
-  for (int i = 0; i < NUM_POINTS; i++) {
-    Serial.printf("%u,%u,%u,%d\n", scan[i].angle, scan[i].distanceCm, scan[i].strength, scan[i].valid);
-  }
 }
 
 /* ---------- Data Processing ---------- */
@@ -165,7 +159,7 @@ enum TrafficLevel { TRAFFIC_LOW, TRAFFIC_MEDIUM, TRAFFIC_HIGH };
 const int LOW_TRAFFIC_CM = 150;  // 150cm ~ 5ft
 const int HIGH_TRAFFIC_CM = 90;  // 90cm ~ 3ft
 
-TrafficLevel processLidarData() {
+int processLidarData() {
   uint32_t distanceSum = 0;
   int validCount = 0;
 
@@ -178,10 +172,11 @@ TrafficLevel processLidarData() {
   if (validCount == 0) return TRAFFIC_LOW;  // no usable data
 
   uint16_t avgDistance = distanceSum / validCount;
+  return avgDistance;
 
-  if (avgDistance <= HIGH_TRAFFIC_CM) return TRAFFIC_HIGH;
-  if (avgDistance < LOW_TRAFFIC_CM) return TRAFFIC_MEDIUM;
-  return TRAFFIC_LOW;
+  // if (avgDistance <= HIGH_TRAFFIC_CM) return TRAFFIC_HIGH;
+  // if (avgDistance < LOW_TRAFFIC_CM) return TRAFFIC_MEDIUM;
+  // return TRAFFIC_LOW;
 }
 
 const int BUTTON_PIN = 0;
@@ -199,26 +194,22 @@ void setup() {
   delay(500);
 
   // WiFi.onEvent(onWifiEvent); // Use if not connecting to WiFi
-  // WiFi.persistent(false);
-  // WiFi.disconnect(true, true);
-  // delay(500);
-  // connectWIFI();
+  WiFi.persistent(false);
+  WiFi.disconnect(true, true);
+  delay(500);
+  connectWIFI();
 }
 
 void loop() {
+  if (WiFi.status() != WL_CONNECTED) connectWIFI();
+
   if (digitalRead(BUTTON_PIN) == LOW) {
     delay(30);
     if (digitalRead(BUTTON_PIN) == LOW) {
       runScan();
+      int avgDistance = processLidarData();
+      postReading(SENSOR, avgDistance);
       while (digitalRead(BUTTON_PIN) == LOW) delay(10);
     }
   }
-
-  // if (WiFi.status() != WL_CONNECTED) connectWIFI();
-
-  // unsigned long now = millis();
-  // if (now - lastSend >= SEND_INTERVAL_MS) {
-  //   lastSend = now;
-  //   postReading(SENSOR, readSensor());
-  // }
 }
