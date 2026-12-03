@@ -4,8 +4,8 @@
 #include <ESP32Servo.h>
 
 /* ---------- WIFI ---------- */
-const char* WIFI_NAME = "Nathan";
-const char* WIFI_PASSWORD = "0mfa34v7dwfd";
+const char* WIFI_NAME = "";
+const char* WIFI_PASSWORD = "";
 
 void connectWIFI() {
   delay(500);
@@ -42,7 +42,7 @@ void connectWIFI() {
 
 /* ---------- API ---------- */
 const char* API_URL = "https://unrwalkingmap.com/data/";
-const char* API_KEY = "7a1b095a80acadb2ccc8d3e7d5514d744e70a54c1c0772edbea0dc9382a54cb6";
+const char* API_KEY = "";
 const char* SENSOR = "test";
 
 bool postReading(const char* sensor, int value) {
