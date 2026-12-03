@@ -2,32 +2,41 @@
   <div class="search-overlay">
     <label class="field">
       <span class="label">From</span>
-      <input class="search-input" :value="fromLabel" readonly aria-label="From" />
+      <input
+        class="search-input"
+        v-model="fromText"
+        placeholder="Search buildings..."
+        aria-label="From"
+        autocomplete="off"
+        @focus="onFocus('from')"
+        @input="onInput('from')"
+        @blur="onBlur"
+      />
     </label>
 
     <label class="field">
       <span class="label">To</span>
       <input
-        ref="toInput"
         class="search-input"
         v-model="toText"
         placeholder="Search buildings..."
         aria-label="To"
         autocomplete="off"
-        @focus="open = true"
-        @input="onInput"
+        @focus="onFocus('to')"
+        @input="onInput('to')"
+        @blur="onBlur"
       />
     </label>
 
-    <ul v-if="open && suggestions.length" class="dropdown" role="listbox">
+    <ul v-if="activeField && suggestions.length" class="dropdown" role="listbox">
       <li
-        v-for="building in suggestions"
-        :key="building.id"
+        v-for="option in suggestions"
+        :key="option.id"
         role="option"
         class="item"
-        @mousedown.prevent="selectBuilding(building)"
+        @mousedown.prevent="chooseOption(option)"
       >
-        {{ building.name }}
+        {{ option.name }}
       </li>
     </ul>
 
@@ -36,90 +45,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted } from 'vue'
 import RouteFilterBar from './RouteFilterBar.vue'
-import { buildings } from '../data/buildings'
-import type { Building, RouteRequest, TravelMode } from '../types/route'
-
-const STORAGE_KEY = 'recentSearches'
-const MAX_RECENT = 5
+import { useRouteSearch } from '../composables/useRouteSearch'
+import type { RouteRequest } from '../types/route'
 
 const emit = defineEmits<{ route: [request: RouteRequest] }>()
 
-const fromLabel = ref('')
-const toText = ref('')
-const selected = ref<Building | null>(null)
-const open = ref(false)
-const mode = ref<TravelMode>('walking')
-const ada = ref(false)
-const recentSearches = ref<Building[]>([])
+// All the logic lives in the composable; this file is just the template + styles.
+const {
+  fromText,
+  toText,
+  activeField,
+  mode,
+  ada,
+  suggestions,
+  onFocus,
+  onBlur,
+  onInput,
+  chooseOption,
+  selectBuilding,
+  submitRoute,
+  prefillCurrentLocation,
+  init,
+} = useRouteSearch((request) => emit('route', request))
 
-const suggestions = computed<Building[]>(() => {
-  const query = toText.value.trim().toLowerCase()
-  if (!query) return recentSearches.value
-  return buildings.filter((b) => b.name.toLowerCase().includes(query))
-})
-
-function prefillCurrentLocation() {
-  fromLabel.value = 'Current location'
-}
-
-function loadRecentSearches() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    const ids: string[] = raw ? JSON.parse(raw) : []
-    recentSearches.value = ids
-      .map((id) => buildings.find((b) => b.id === id))
-      .filter((b): b is Building => Boolean(b))
-      .slice(0, MAX_RECENT)
-  } catch {
-    recentSearches.value = []
-  }
-}
-
-function saveRecentSearch(building: Building) {
-  const next = [building, ...recentSearches.value.filter((b) => b.id !== building.id)].slice(
-    0,
-    MAX_RECENT,
-  )
-  recentSearches.value = next
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next.map((b) => b.id)))
-  } catch {
-    // storage unavailable: recents just won't persist
-  }
-}
-
-function onInput() {
-  selected.value = null
-  open.value = true
-}
-
-function selectBuilding(building: Building) {
-  selected.value = building
-  toText.value = building.name
-  open.value = false
-  saveRecentSearch(building)
-  submitRoute()
-}
-
-function submitRoute() {
-  if (!selected.value) return
-  emit('route', {
-    fromId: null,
-    toId: selected.value.id,
-    mode: mode.value,
-    ada: ada.value,
-  })
-}
-
-// Re-route when a filter changes after a destination was chosen.
-watch([mode, ada], submitRoute)
-
-onMounted(() => {
-  prefillCurrentLocation()
-  loadRecentSearches()
-})
+onMounted(init)
 
 defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
 </script>

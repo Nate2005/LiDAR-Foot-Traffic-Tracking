@@ -3,8 +3,8 @@
     <button
       type="button"
       class="pill"
-      :class="{ active: mode === 'walking' }"
-      :aria-pressed="mode === 'walking'"
+      :class="{ active: isActive('walking') }"
+      :aria-pressed="isActive('walking')"
       aria-label="Walking"
       title="Walking"
       @click="setMode('walking')"
@@ -19,8 +19,8 @@
     <button
       type="button"
       class="pill"
-      :class="{ active: mode === 'bike' }"
-      :aria-pressed="mode === 'bike'"
+      :class="{ active: isActive('bike') }"
+      :aria-pressed="isActive('bike')"
       aria-label="Bike or scooter"
       title="Bike / scooter"
       @click="setMode('bike')"
@@ -34,8 +34,8 @@
     <button
       type="button"
       class="pill"
-      :class="{ active: ada }"
-      :aria-pressed="ada"
+      :class="{ active: isActive('ada') }"
+      :aria-pressed="isActive('ada')"
       aria-label="Accessible (ADA) routes"
       title="Accessible (ADA) routes"
       @click="toggleAda"
@@ -50,19 +50,15 @@
 </template>
 
 <script setup lang="ts">
+import { useRouteFilters } from '../composables/useRouteFilters'
 import type { TravelMode } from '../types/route'
 
 // Props map to the class diagram: activeMode and adaEnabled.
 const mode = defineModel<TravelMode>('mode', { default: 'walking' })
 const ada = defineModel<boolean>('ada', { default: false })
 
-function setMode(next: TravelMode) {
-  mode.value = next
-}
-
-function toggleAda() {
-  ada.value = !ada.value
-}
+// Button logic (one filter pressed at a time) lives in the composable.
+const { isActive, setMode, toggleAda } = useRouteFilters(mode, ada)
 </script>
 
 <style scoped>
