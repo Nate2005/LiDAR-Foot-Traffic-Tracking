@@ -9,6 +9,7 @@
         aria-label="From"
         autocomplete="off"
         @focus="onFocus('from')"
+        @click="onFocus('from')"
         @input="onInput('from')"
         @blur="onBlur"
       />
@@ -23,6 +24,7 @@
         aria-label="To"
         autocomplete="off"
         @focus="onFocus('to')"
+        @click="onFocus('to')"
         @input="onInput('to')"
         @blur="onBlur"
       />

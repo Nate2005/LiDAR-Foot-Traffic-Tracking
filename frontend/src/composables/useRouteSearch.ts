@@ -28,14 +28,18 @@ export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
   const suggestions = computed<Building[]>(() => {
     if (activeField.value === 'from') {
       const query = fromText.value.trim().toLowerCase()
-      // Show everything when the box is untouched or still says "Current location".
-      if (!query || fromText.value === CURRENT_LOCATION) {
+      // Show everything when the box is empty, still says "Current location",
+      // or already holds a chosen building (so it can be changed again).
+      if (!query || fromText.value === CURRENT_LOCATION || fromText.value === selectedFrom.value?.name) {
         return [CURRENT_LOCATION_OPTION, ...buildings]
       }
       return buildings.filter((b) => b.name.toLowerCase().includes(query))
     }
     const query = toText.value.trim().toLowerCase()
-    if (!query) return recentSearches.value
+    // Empty box: recents if there are any, otherwise every building.
+    if (!query) return recentSearches.value.length ? recentSearches.value : buildings
+    // Already holds a chosen destination: list everything so it can be changed.
+    if (toText.value === selected.value?.name) return buildings
     return buildings.filter((b) => b.name.toLowerCase().includes(query))
   })
 
