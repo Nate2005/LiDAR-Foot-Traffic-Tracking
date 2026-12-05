@@ -145,6 +145,12 @@ export async function createMap(
     attributionControl: false
   })
 
+  const attributionControl = new maplibregl.AttributionControl({
+    compact: false, // Ensures it stays expanded and clearly visible rather than collapsing into an info icon
+    customAttribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+  })
+  map.addControl(attributionControl, 'bottom-right')
+
   // Current selection and travel options, used for routing
   let start: NodeRecord | null = null
   let end: NodeRecord | null = null

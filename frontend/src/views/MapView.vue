@@ -62,9 +62,7 @@ onUnmounted(() => {
     <SearchPanel @route="onRoute" @options="onOptions" />
     <div id="map" ref="mapEl"></div>
 
-    <div class="attribution">
-      © OpenStreetMap contributors
-    </div>
+
   </div>
 </template>
 
@@ -79,13 +77,20 @@ onUnmounted(() => {
   height: 100vh;
 }
 
-.attribution {
-  position: absolute;
-  bottom: 0px;
-  right: 10px;
-  background: rgba(255,255,255,.9);
-  padding: 0px 0px;
-  font-size: 12px;
-  border-radius: 4px;
+/* Keep MapLibre attribution visible and pinned at bottom-right */
+.maplibregl-ctrl-bottom-right {
+  position: absolute !important;
+  bottom: 36px !important;
+  right: 10px !important;
+  z-index: 1000 !important;
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(255, 255, 255, 0.9) !important;
+  padding: 4px 8px !important;
+  border-radius: 4px !important;
+  font-size: 12px !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2) !important;
+  display: block !important;
 }
 </style>
