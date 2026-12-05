@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ NODE_MODULES = PROJECT_DIR / "node_modules"
 LOCKFILE = PROJECT_DIR / "package-lock.json"
 
 MIN_NODE_MAJOR = 22
+DEFAULT_MAX_MEM_MB = 1024
 NVM_DIR = Path(os.environ.get("NVM_DIR", Path.home() / ".nvm"))
 
 
@@ -27,6 +29,21 @@ def run(cmd, cwd=None, env=None):
 def capture(cmd, env=None):
     result = subprocess.run(cmd, capture_output=True, text=True, env=env)
     return result.stdout.strip()
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Build the frontend.")
+    parser.add_argument(
+        "--max-mem",
+        type=int,
+        default=DEFAULT_MAX_MEM_MB,
+        metavar="MB",
+        help=f"Max V8 heap for Node/npm/Vite in MB (default: {DEFAULT_MAX_MEM_MB})",
+    )
+    args = parser.parse_args()
+    if args.max_mem < 256:
+        parser.error("--max-mem must be at least 256 MB")
+    return args
 
 
 def find_nvm_node_bin():
@@ -42,12 +59,17 @@ def find_nvm_node_bin():
     return candidates[0] / "bin" if candidates else None
 
 
-def build_env():
-    """Put the nvm-managed Node first on PATH so sudo/cron/IDE shells pick it up."""
+def build_env(max_mem_mb):
+    """Prefer the nvm-managed Node on PATH and cap its heap size."""
     env = os.environ.copy()
+
     nvm_bin = find_nvm_node_bin()
     if nvm_bin:
         env["PATH"] = f"{nvm_bin}{os.pathsep}{env.get('PATH', '')}"
+
+    # Keep any existing NODE_OPTIONS, replacing only an old max-old-space-size
+    existing = re.sub(r"--max-old-space-size=\S+", "", env.get("NODE_OPTIONS", "")).strip()
+    env["NODE_OPTIONS"] = f"{existing} --max-old-space-size={max_mem_mb}".strip()
     return env
 
 
@@ -56,6 +78,7 @@ def check_toolchain(env):
     npm_version = capture(["npm", "--version"], env=env)
     print(f"Node: {node_version or 'not found'}")
     print(f"npm:  {npm_version or 'not found'}")
+    print(f"NODE_OPTIONS: {env['NODE_OPTIONS']}")
 
     if not node_version or not npm_version:
         sys.exit("Node.js or npm not found on PATH. Install Node via nvm first.")
@@ -78,15 +101,17 @@ def fix_bin_permissions():
 
 
 def main():
+    args = parse_args()
     print(f"Project Directory: {PROJECT_DIR}")
+    print(f"Memory limit: {args.max_mem} MB")
 
     if not PROJECT_DIR.is_dir():
         sys.exit(f"Frontend directory not found: {PROJECT_DIR}")
 
-    env = build_env()
+    env = build_env(args.max_mem)
     check_toolchain(env)
 
-    # Clean build output only; keep node_modules unless it is missing
+    # Clean build output only
     if DIST_DIR.exists():
         shutil.rmtree(DIST_DIR)
 
