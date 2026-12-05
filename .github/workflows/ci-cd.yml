@@ -85,10 +85,6 @@ jobs:
           --coverage.thresholds.functions=0
           --coverage.thresholds.branches=0
 
-      - name: Unpack map assets
-        # frontend/public/ is gitignored, so the map data ships in public.zip.
-        run: unzip -qo public.zip -x "*Identifier" "public/fonts/node_modules/*"
-
       - name: Type-check and build
         run: npm run build
 
@@ -130,8 +126,16 @@ jobs:
           path: dist
 
       - name: Publish the site
+        # The map data (unr.pmtiles, fonts, worker, geojson) is not in git; it
+        # lives on the Pi. Those paths are excluded so --delete never removes them.
         run: |
-          rsync -a --delete dist/ "$DEPLOY_ROOT/"
+          rsync -a --delete \
+            --exclude 'unr.pmtiles' \
+            --exclude 'fonts/' \
+            --exclude 'maplibre-gl-worker.mjs' \
+            --exclude 'favicon.svg' \
+            --exclude 'campus_graph_*.geojson' \
+            dist/ "$DEPLOY_ROOT/"
           sudo -n systemctl reload nginx
 
       - name: Smoke test the live site
