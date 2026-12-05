@@ -1,4 +1,5 @@
 <template>
+  <!-- Floating search panel: From and To boxes, a dropdown, and the travel filters. -->
   <div class="search-overlay">
     <label class="field">
       <span class="label">From</span>
@@ -28,6 +29,7 @@
       />
     </label>
 
+    <!-- Shown while a box has focus. @mousedown.prevent keeps the input focused so blur doesn't fire first. -->
     <ul v-if="activeField && suggestions.length" class="dropdown" role="listbox">
       <li
         v-for="option in suggestions"
@@ -45,14 +47,21 @@
 </template>
 
 <script setup lang="ts">
+/**
+ * Search panel. Its logic lives in useRouteSearch; this file only wires the
+ * composable to the template and re-emits its results to the parent page.
+ */
 import { onMounted } from 'vue'
 import RouteFilterBar from './RouteFilterBar.vue'
 import { useRouteSearch } from '../composables/useRouteSearch'
-import type { RouteRequest } from '../types/route'
+import type { RouteRequest, TravelMode } from '../types/route'
 
-const emit = defineEmits<{ route: [request: RouteRequest] }>()
+/** `route` fires when a full request is ready. `options` fires when the mode or ADA changes. */
+const emit = defineEmits<{
+  route: [request: RouteRequest]
+  options: [options: { mode: TravelMode; ada: boolean }]
+}>()
 
-// All the logic lives in the composable; this file is just the template + styles.
 const {
   fromText,
   toText,
@@ -68,10 +77,15 @@ const {
   submitRoute,
   prefillCurrentLocation,
   init,
-} = useRouteSearch((request) => emit('route', request))
+} = useRouteSearch(
+  (request) => emit('route', request),
+  (options) => emit('options', options),
+)
 
+// Set up the From default and recent searches once the panel is mounted.
 onMounted(init)
 
+// Expose these so a parent can drive the panel directly if needed.
 defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
 </script>
 

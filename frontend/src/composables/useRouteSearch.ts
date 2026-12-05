@@ -1,30 +1,49 @@
+/**
+ * State and logic for the From / To search boxes.
+ *
+ * Handles suggestions, recent searches, the "Current location" default, and
+ * building the route request. Contains no DOM or component code, so it can be
+ * tested on its own.
+ */
 import { computed, ref, watch } from 'vue'
 import { buildings } from '../data/buildings'
 import type { Building, RouteRequest, TravelMode } from '../types/route'
 
+/** localStorage key for recent destinations. */
 export const STORAGE_KEY = 'recentSearches'
+/** How many recent destinations to keep. */
 export const MAX_RECENT = 5
 export const CURRENT_LOCATION = 'Current location'
-// Special entry shown in the From list; fromId null means "use my location".
+/** Special entry shown in the From list. Its fromId is null, meaning "use my location". */
 export const CURRENT_LOCATION_OPTION: Building = { id: '__current__', name: CURRENT_LOCATION }
 
 export type SearchField = 'from' | 'to'
+export type RouteOptions = { mode: TravelMode; ada: boolean }
 
 /**
- * Logic for the From / To search boxes: suggestions, recent searches,
- * current-location default, and building the route request.
- * No Vue components or DOM in here, so it can be unit tested directly.
+ * @param onRoute called when a full request (start and destination) is ready
+ * @param onOptions called when the mode or ADA setting changes, even before a destination is chosen
  */
-export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
+export function useRouteSearch(
+  onRoute: (request: RouteRequest) => void,
+  onOptions?: (options: RouteOptions) => void,
+) {
   const fromText = ref('')
   const toText = ref('')
-  const selectedFrom = ref<Building | null>(null) // null = current location
-  const selected = ref<Building | null>(null) // destination
+  /** The chosen start building. null means current location. */
+  const selectedFrom = ref<Building | null>(null)
+  /** The chosen destination. */
+  const selected = ref<Building | null>(null)
+  /** Which box has focus, or null. Controls whether the dropdown shows. */
   const activeField = ref<SearchField | null>(null)
   const mode = ref<TravelMode>('walking')
   const ada = ref(false)
   const recentSearches = ref<Building[]>([])
 
+  /**
+   * Dropdown contents. For "From", shows all buildings with Current location
+   * on top. For "To", filters by the typed text, or shows recent searches when empty.
+   */
   const suggestions = computed<Building[]>(() => {
     if (activeField.value === 'from') {
       const query = fromText.value.trim().toLowerCase()
@@ -39,11 +58,13 @@ export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
     return buildings.filter((b) => b.name.toLowerCase().includes(query))
   })
 
+  /** Resets the From box to "Current location". */
   function prefillCurrentLocation() {
     selectedFrom.value = null
     fromText.value = CURRENT_LOCATION
   }
 
+  /** Loads recent destinations from localStorage. Ignores bad or missing data. */
   function loadRecentSearches() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
@@ -57,6 +78,7 @@ export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
     }
   }
 
+  /** Moves a building to the front of the recent list and saves it. */
   function saveRecentSearch(building: Building) {
     const next = [building, ...recentSearches.value.filter((b) => b.id !== building.id)].slice(
       0,
@@ -74,18 +96,25 @@ export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
     activeField.value = field
   }
 
+  /**
+   * On blur, closes the dropdown. If the From box doesn't match a chosen building,
+   * it resets to Current location so the text and the actual start stay in sync.
+   */
   function onBlur() {
     activeField.value = null
-    // Empty "From" goes back to the default instead of staying blank.
-    if (!fromText.value.trim()) prefillCurrentLocation()
+    if (!selectedFrom.value && fromText.value !== CURRENT_LOCATION) {
+      prefillCurrentLocation()
+    }
   }
 
+  /** Typing in a box clears that box's selection until the user picks an option again. */
   function onInput(field: SearchField) {
     activeField.value = field
     if (field === 'from') selectedFrom.value = null
     else selected.value = null
   }
 
+  /** Chooses a destination, saves it to recents, and requests a route. */
   function selectBuilding(building: Building) {
     selected.value = building
     toText.value = building.name
@@ -94,6 +123,10 @@ export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
     submitRoute()
   }
 
+  /**
+   * Handles a dropdown click. In the From box, sets the start and requests a route.
+   * In the To box, selects the destination.
+   */
   function chooseOption(option: Building) {
     if (activeField.value === 'from') {
       if (option.id === CURRENT_LOCATION_OPTION.id) {
@@ -109,6 +142,7 @@ export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
     selectBuilding(option)
   }
 
+  /** Sends a route request, but only once a destination has been chosen. */
   function submitRoute() {
     if (!selected.value) return
     onRoute({
@@ -119,9 +153,14 @@ export function useRouteSearch(onRoute: (request: RouteRequest) => void) {
     })
   }
 
-  // Re-route when a filter changes after a destination was chosen.
-  watch([mode, ada], submitRoute)
+  // When the mode or ADA setting changes, tell the map right away. Then request a
+  // route if a destination is already chosen. Filter changes never clear the destination.
+  watch([mode, ada], () => {
+    onOptions?.({ mode: mode.value, ada: ada.value })
+    submitRoute()
+  })
 
+  /** Runs on mount: sets the From default and loads recent searches. */
   function init() {
     prefillCurrentLocation()
     loadRecentSearches()
