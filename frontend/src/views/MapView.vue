@@ -123,9 +123,9 @@ onUnmounted(() => {
 @media (max-width: 768px) {
   :deep(.maplibregl-ctrl-bottom-right) {
     /* Raise above bottom safe area (or above a mobile bottom panel if needed) */
-    bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
-    right: calc(8px + env(safe-area-inset-right, 0px)) !important;
-    max-width: calc(100vw - 16px);
+bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    right: calc(4px + env(safe-area-inset-right, 0px)) !important;
+    max-width: calc(100vw - 8px);
   }
 
   :deep(.maplibregl-ctrl-attrib) {
