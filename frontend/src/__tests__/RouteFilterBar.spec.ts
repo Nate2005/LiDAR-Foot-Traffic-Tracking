@@ -26,4 +26,32 @@ describe('RouteFilterBar', () => {
     await buttons(wrapper)[2]!.trigger('click')
     expect(wrapper.emitted('update:ada')?.[0]).toEqual([true])
   })
+
+  it('un-presses the other filters when one is pressed', async () => {
+    const wrapper = mount(RouteFilterBar, {
+      props: {
+        mode: 'walking' as const,
+        ada: false,
+        'onUpdate:mode': (v: string) => wrapper.setProps({ mode: v as 'walking' | 'bike' }),
+        'onUpdate:ada': (v: boolean) => wrapper.setProps({ ada: v }),
+      },
+    })
+    const pressed = () => buttons(wrapper).map((b) => b.attributes('aria-pressed'))
+
+    await buttons(wrapper)[1]!.trigger('click') // bike
+    expect(pressed()).toEqual(['false', 'true', 'false'])
+
+    await buttons(wrapper)[2]!.trigger('click') // ADA
+    expect(pressed()).toEqual(['false', 'false', 'true'])
+
+    await buttons(wrapper)[0]!.trigger('click') // walking
+    expect(pressed()).toEqual(['true', 'false', 'false'])
+  })
+
+  it('pressing a mode while ADA is on turns ADA off', async () => {
+    const wrapper = mount(RouteFilterBar, { props: { mode: 'walking', ada: true } })
+    await buttons(wrapper)[1]!.trigger('click')
+    expect(wrapper.emitted('update:ada')?.[0]).toEqual([false])
+    expect(wrapper.emitted('update:mode')?.[0]).toEqual(['bike'])
+  })
 })

@@ -145,21 +145,32 @@ export async function createMap(
     attributionControl: false
   })
 
-  // Status box in the top-left corner, above the map canvas.
-  const status = document.createElement('div')
-  status.style.cssText =
-    'position:absolute;top:10px;left:10px;background:white;padding:6px 10px;' +
-    'z-index:1000;font:14px sans-serif;border-radius:4px;max-width:280px'
-  map.getContainer().appendChild(status)
-
-  // Current selection and travel options.
+  // Current selection and travel options, used for routing
   let start: NodeRecord | null = null
   let end: NodeRecord | null = null
   let mode: TravelMode = 'walking'
   let ada = false
 
+  /**
+   * Note that this status box was used for debug routes, kept if needed
+   **/
+
+  // Status box for info on routes (hidden until a route exists)
+  const status = document.createElement('div')
+  status.style.cssText =
+    'display:none;position:absolute;top:170px;left:10px;background:white;padding:6px 10px;' +
+    'z-index:1000;font:14px sans-serif;border-radius:4px;max-width:680px'
+  map.getContainer().appendChild(status)
+
+  /** Hides and clears the status box when there is no route to display. */
+  function hideStatus() {
+    status.style.display = 'none'
+    status.innerHTML = ''
+  }
+
   /** Replaces the status box contents with the given lines plus a Clear button. */
   function setStatus(lines: string[]) {
+    status.style.display = 'block'
     status.innerHTML = ''
     for (const line of lines) {
       const div = document.createElement('div')
@@ -168,7 +179,15 @@ export async function createMap(
     }
     const btn = document.createElement('button')
     btn.textContent = 'Clear'
-    btn.style.cssText = 'margin-top:6px;cursor:pointer'
+    btn.style.cssText = `
+      margin-top: 6px;
+      cursor: pointer;
+      background-color: var(--unr-blue);
+      border: 1px solid var(--unr-blue);
+      color: var(--unr-white);
+      padding: 4px 8px;
+      border-radius: 4px;
+    `
     btn.onclick = () => clear()
     status.appendChild(btn)
   }
@@ -207,15 +226,11 @@ export async function createMap(
       features: markers
     })
 
-    // Without both endpoints there's no route yet. Show the next step instead.
+    // Without both endpoints there's no route yet.
     if (!start || !end) {
       ;(map.getSource('campus-route') as GeoJSONSource).setData(EMPTY_FC)
       map.setPaintProperty('campus-route', 'line-color', routeColor(mode, ada))
-      setStatus(
-        start
-          ? [`Start: ${nodeLabel(start)}. Click a second point for the end.`]
-          : ['Click a point to set the start.']
-      )
+      hideStatus()
       return
     }
 
@@ -224,15 +239,15 @@ export async function createMap(
     ;(map.getSource('campus-route') as GeoJSONSource).setData(toFeature(route))
     map.setPaintProperty('campus-route', 'line-color', routeColor(mode, ada))
 
-    const lines = [`${nodeLabel(start)} → ${nodeLabel(end)}`]
-    if (route) {
-      lines.push(`${describeMode()}: ${Math.round(route.distance)} m`)
-    } else if (mode === 'bike' && !networks.bike) {
-      lines.push('No bike route available yet.')
-    } else {
-      lines.push(`No ${describeMode()} route between these points.`)
+    if (!route) {
+      hideStatus()
+      return
     }
-    setStatus(lines)
+
+    setStatus([
+      `${nodeLabel(start)} → ${nodeLabel(end)}`,
+      `${describeMode()}: ${Math.round(route.distance)} m`,
+    ])
   }
 
   /** Clears both endpoints and the route. */
@@ -254,7 +269,7 @@ export async function createMap(
     const from = nodeById.get(fromNodeId)
     const to = nodeById.get(toNodeId)
     if (!from || !to) {
-      setStatus(['Unknown location.'])
+      hideStatus()
       return
     }
     start = from
@@ -269,7 +284,6 @@ export async function createMap(
   map.on('click', e => {
     const node = nearestNode(nodes, e.lngLat.lng, e.lngLat.lat)
     if (!node) {
-      setStatus(['Click closer to a walkway dot.'])
       return
     }
     if (!start || end) {
