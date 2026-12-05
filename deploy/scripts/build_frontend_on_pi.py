@@ -132,7 +132,7 @@ def main():
 
     print("\nBuild complete.")
     print("\nNow deploy with:")
-    print("sudo python3 deploy/scripts/deploy_frontend.py")
+    print("sudo python3 deploy/scripts/deploy_frontend_on_pi.py")
 
 
 if __name__ == "__main__":
