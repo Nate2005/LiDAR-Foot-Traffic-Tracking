@@ -121,28 +121,6 @@ onUnmounted(() => {
 
 /* Mobile adjustments */
 @media (max-width: 768px) {
-/* Keep MapLibre attribution visible and pinned at bottom-right */
-:deep(.maplibregl-ctrl-bottom-right) {
-  position: absolute !important;
-  bottom: 36px !important;
-  right: 10px !important;
-  z-index: 1000 !important;
-}
-
-:deep(.maplibregl-ctrl-attrib) {
-  background: rgba(255, 255, 255, 0.92) !important;
-  padding: 4px 8px !important;
-  border-radius: 4px !important;
-  font-size: 12px !important;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2) !important;
-}
-
-:deep(.maplibregl-ctrl-attrib a) {
-  word-break: break-word;
-}
-
-/* Mobile adjustments */
-@media (max-width: 768px) {
   :deep(.maplibregl-ctrl-bottom-right) {
     /* Raise above bottom safe area (or above a mobile bottom panel if needed) */
     bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
