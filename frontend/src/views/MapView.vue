@@ -79,7 +79,7 @@ onUnmounted(() => {
 
 /* Keep MapLibre attribution visible and pinned at bottom-right */
 .maplibregl-ctrl-bottom-right {
-  position: absolute !important;
+  position: sticky !important;
   bottom: 36px !important;
   right: 10px !important;
   z-index: 1000 !important;
