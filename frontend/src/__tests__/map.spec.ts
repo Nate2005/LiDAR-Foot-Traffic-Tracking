@@ -65,6 +65,7 @@ const fake = vi.hoisted(() => {
 vi.mock('maplibre-gl', () => ({
   Map: fake.FakeMap,
   NavigationControl: class {},
+  AttributionControl: class {},
   addProtocol: vi.fn(),
   setWorkerUrl: vi.fn(),
 }))
@@ -214,7 +215,7 @@ describe('createMap setup', () => {
   it('keeps the view within campus and adds the zoom controls', async () => {
     const m = await open()
     expect(m.map.setMaxBounds).toHaveBeenCalledWith([[-119.83, 39.53], [-119.8, 39.56]])
-    expect(m.map.addControl).toHaveBeenCalledTimes(1)
+    expect(m.map.addControl).toHaveBeenCalledTimes(2)
     expect(m.map.addControl).toHaveBeenCalledWith(expect.any(maplibregl.NavigationControl), 'top-right')
   })
 

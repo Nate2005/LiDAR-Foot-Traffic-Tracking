@@ -28,7 +28,7 @@ describe('MapView + SearchPanel (integration)', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.clearAllMocks()
-    vi.mocked(createMap).mockResolvedValue(fakeCampus as never)
+    vi.mocked(createMap).mockImplementation(async (container: HTMLElement) => { const el = document.createElement("div"); el.className = "attribution"; el.textContent = "© OpenStreetMap contributors"; container.appendChild(el); return fakeCampus as never; })
   })
 
   afterEach(() => {
