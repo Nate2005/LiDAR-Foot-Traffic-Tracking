@@ -2,4 +2,4 @@
 
 This directory is the storage location for the active SQLite database (campus_traffic.db) used by the LiDAR foot traffic tracking backend.
 
-backend/scripts/run_backend.sh creates it automatically if it is missing. To add labeled test rows, run backend/scripts/seed_db.py afterwards.
+backend/scripts/run_backend.sh creates it automatically if it is missing and loads the campus data from backend/seed/. To add labeled test rows, run backend/scripts/seed_db.py afterwards.

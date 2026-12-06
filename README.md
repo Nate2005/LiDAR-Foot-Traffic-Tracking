@@ -23,7 +23,8 @@ Linux only. From the `backend/` folder:
 
 | Task | Command |
 |---|---|
-| Run the API (sets up `.venv` and the database on first run) | `scripts/run_backend.sh` |
+| Run the API (sets up `.venv` and builds the campus database on first run) | `scripts/run_backend.sh` |
+| Load the campus data in `backend/seed/` into an existing database | `.venv/bin/python scripts/import_campus.py` |
 | Add test rows to the database | `.venv/bin/python scripts/seed_db.py` |
 | Archive the current database | `bash scripts/archive_db.sh` |
 | Run the tests | `.venv/bin/python -m pytest` |
@@ -44,7 +45,7 @@ The API runs at <http://127.0.0.1:8000>, with interactive docs at <http://127.0.
 |---|---|
 | `firmware/` | ESP32 LiDAR scanner code |
 | `frontend/` | Vue + Vite map site |
-| `backend/` | Python services (API, database, ingest, monitoring), scripts and tests |
+| `backend/` | Python services (API, database, ingest, monitoring), scripts, tests and campus seed data |
 | `map/` | Map tile pipeline |
 | `deploy/` | nginx config and frontend build/deploy scripts |
 | `prototypes/` | Old throwaway code |

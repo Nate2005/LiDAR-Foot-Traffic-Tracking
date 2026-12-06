@@ -30,11 +30,13 @@ LiDAR-Foot-Traffic-Tracking/
 │   │   ├── ingest/               listener.py: sensor listener, port 8001, served at /data/
 │   │   ├── processing/           LiDAR scan -> counts/density grids
 │   │   └── monitoring/           monitor.py: Pi health checks and alerts
-│   ├── scripts/                  create_db.py, seed_db.py, archive_db.sh, run_backend.sh
+│   ├── scripts/                  create_db.py, seed_db.py, archive_db.sh, run_backend.sh,
+│   │                             import_campus.py
 │   ├── tests/
 │   │   ├── unit/                 test_api_buildings.py, test_campus_db.py, test_pathway_ada.py,
 │   │   │                         test_listener.py
 │   │   └── integration/
+│   ├── seed/                     committed campus data the database is built from
 │   ├── data/                     runtime campus_traffic.db (gitignored; README placeholder)
 │   └── archive/                  archived databases (gitignored; README placeholder)
 │

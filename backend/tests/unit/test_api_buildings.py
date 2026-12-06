@@ -49,7 +49,7 @@ def test_list_empty(client):
 def test_create_returns_row_with_id(client):
     assert make(client) == {
         'building_id': 1, 'building_name': SEM_NAME,
-        'building_code': 'SEM', 'outline': POLYGON,
+        'alt_name': None, 'building_code': 'SEM', 'outline': POLYGON,
     }
 
 
