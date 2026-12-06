@@ -10,19 +10,21 @@ A building looks like:
 {
   "building_id": 1,
   "building_name": "Scrugham Engineering and Mines",
+  "alt_name": "Scrugham Engineering/Mines",
   "building_code": "SEM",
   "outline": {"type": "Polygon", "coordinates": [[[-119.8163, 39.5399], [-119.8158, 39.5399], [-119.8158, 39.5403], [-119.8163, 39.5403], [-119.8163, 39.5399]]]}
 }
 ```
 
 - `building_name`: full name, unique.
+- `alt_name`: optional second name, included in search; `"alt_name": null` in a `PATCH` clears it.
 - `building_code`: short code, unique.
 - `outline`: optional GeoJSON `Polygon` or `MultiPolygon` (RFC 7946), with positions as `[longitude, latitude]`. Each ring must have at least 4 positions and end where it starts.
 
 | Method | Path | Does | Errors |
 |---|---|---|---|
 | `GET` | `/buildings` | List all buildings | |
-| `GET` | `/buildings?q=sem` | Search by full name or code (case-insensitive, partial match; exact code matches first) | |
+| `GET` | `/buildings?q=sem` | Search by either name or code (case-insensitive, partial match; exact code matches first) | |
 | `GET` | `/buildings/{id}` | Get one building | `404` |
 | `POST` | `/buildings` | Create a building (`building_name` and `building_code` required) | `409` duplicate name/code, `422` invalid body |
 | `PATCH` | `/buildings/{id}` | Change only the fields sent; `"outline": null` clears the outline | `404`, `409`, `422` |
@@ -37,6 +39,7 @@ A pathway segment is an edge in the routing graph:
   "pathway_id": 1,
   "pathway_name": "Quad north walk",
   "boundary": {"type": "LineString", "coordinates": [[-119.8163, 39.5399], [-119.8158, 39.5403]]},
+  "length_m": 61.9,
   "allow_riders": true,
   "allow_vehicles": false,
   "ada_accessible": true
@@ -45,6 +48,7 @@ A pathway segment is an edge in the routing graph:
 
 - `pathway_name`: unique.
 - `boundary`: optional GeoJSON `LineString`, `MultiLineString`, `Polygon` or `MultiPolygon`.
+- `length_m`: length in metres. If a `boundary` is sent without it, it is calculated from a `LineString` or `MultiLineString` (otherwise `null`).
 - `allow_riders`, `allow_vehicles`, `ada_accessible`: default `false` on create. In a `PATCH`, `null` leaves them as they are.
 
 | Method | Path | Does | Errors |

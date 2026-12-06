@@ -15,7 +15,7 @@ from typing import Annotated, Literal, NamedTuple, Optional, Union
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
-from database import CampusDB, DEFAULT_DB_PATH, TABLES
+from database import CampusDB, DEFAULT_DB_PATH, TABLES, line_length_m
 
 
 # --- GeoJSON geometry models (RFC 7946, positions are [longitude, latitude]) ---
@@ -80,6 +80,7 @@ IntersectionShape = Annotated[Union[Point, Polygon, MultiPolygon],
 # --- Buildings ---
 
 NAME_DOC = "Full building name (unique), e.g. 'Scrugham Engineering and Mines'"
+ALT_NAME_DOC = "Another name the building is known by; included in search"
 CODE_DOC = "Building code (unique), e.g. 'SEM'"
 OUTLINE_DOC = "Footprint as a GeoJSON Polygon or MultiPolygon geometry"
 
@@ -87,12 +88,14 @@ OUTLINE_DOC = "Footprint as a GeoJSON Polygon or MultiPolygon geometry"
 class BuildingIn(BaseModel):
     building_name: str = Field(min_length=1, description=NAME_DOC)
     building_code: str = Field(min_length=1, description=CODE_DOC)
+    alt_name: Optional[str] = Field(default=None, description=ALT_NAME_DOC)
     outline: Optional[Footprint] = Field(default=None, description=OUTLINE_DOC)
 
 
 class BuildingPatch(BaseModel):
     building_name: Optional[str] = Field(default=None, min_length=1, description=NAME_DOC)
     building_code: Optional[str] = Field(default=None, min_length=1, description=CODE_DOC)
+    alt_name: Optional[str] = Field(default=None, description=ALT_NAME_DOC)
     outline: Optional[Footprint] = Field(default=None, description=OUTLINE_DOC)
 
 
@@ -100,6 +103,7 @@ class BuildingOut(BaseModel):
     building_id: int
     building_name: str = Field(description=NAME_DOC)
     building_code: str = Field(description=CODE_DOC)
+    alt_name: Optional[str] = Field(default=None, description=ALT_NAME_DOC)
     outline: Optional[Footprint] = Field(default=None, description=OUTLINE_DOC)
 
 
@@ -109,12 +113,14 @@ PATHWAY_NAME_DOC = "Unique pathway segment name, e.g. 'Quad north walk'"
 BOUNDARY_DOC = "GeoJSON LineString, MultiLineString, Polygon or MultiPolygon geometry"
 RIDERS_DOC = "Bikes, scooters and skateboards may use this segment"
 VEHICLES_DOC = "Vehicles may use this segment"
+LENGTH_DOC = "Length in meters; calculated from a line boundary if not given"
 ADA_DOC = "No stairs or other non-ADA-compliant features (unverified segments: false)"
 
 
 class PathwayIn(BaseModel):
     pathway_name: str = Field(min_length=1, description=PATHWAY_NAME_DOC)
     boundary: Optional[PathwayShape] = Field(default=None, description=BOUNDARY_DOC)
+    length_m: Optional[float] = Field(default=None, ge=0, description=LENGTH_DOC)
     allow_riders: bool = Field(default=False, description=RIDERS_DOC)
     allow_vehicles: bool = Field(default=False, description=VEHICLES_DOC)
     ada_accessible: bool = Field(default=False, description=ADA_DOC)
@@ -123,6 +129,7 @@ class PathwayIn(BaseModel):
 class PathwayPatch(BaseModel):
     pathway_name: Optional[str] = Field(default=None, min_length=1, description=PATHWAY_NAME_DOC)
     boundary: Optional[PathwayShape] = Field(default=None, description=BOUNDARY_DOC)
+    length_m: Optional[float] = Field(default=None, ge=0, description=LENGTH_DOC)
     allow_riders: Optional[bool] = Field(default=None, description=RIDERS_DOC)
     allow_vehicles: Optional[bool] = Field(default=None, description=VEHICLES_DOC)
     ada_accessible: Optional[bool] = Field(default=None, description=ADA_DOC)
@@ -132,6 +139,7 @@ class PathwayOut(BaseModel):
     pathway_id: int
     pathway_name: str = Field(description=PATHWAY_NAME_DOC)
     boundary: Optional[PathwayShape] = Field(default=None, description=BOUNDARY_DOC)
+    length_m: Optional[float] = Field(default=None, ge=0, description=LENGTH_DOC)
     allow_riders: Optional[bool] = Field(default=None, description=RIDERS_DOC)
     allow_vehicles: Optional[bool] = Field(default=None, description=VEHICLES_DOC)
     ada_accessible: bool = Field(description=ADA_DOC)
@@ -187,6 +195,13 @@ def _to_db(resource, values):
     return values
 
 
+def _with_length(values):
+    """Fill length_m when a boundary is written without an explicit length."""
+    if 'boundary' in values and values.get('length_m') is None:
+        values['length_m'] = line_length_m(values['boundary'])
+    return values
+
+
 def _from_db(resource, row):
     """Parse the stored GeoJSON geometry text back into an object."""
     if row is not None and row.get(resource.geometry) is not None:
@@ -216,7 +231,10 @@ def _get_or_404(db, resource, row_id):
 
 def _create(db, resource, body):
     try:
-        row_id = db.create(resource.table, **_to_db(resource, body.model_dump()))
+        values = body.model_dump()
+        if resource is PATHWAY:
+            _with_length(values)
+        row_id = db.create(resource.table, **_to_db(resource, values))
     except sqlite3.IntegrityError as error:
         raise _conflict(resource, error)
     return _get_or_404(db, resource, row_id)
@@ -228,6 +246,8 @@ def _patch(db, resource, row_id, changes):
     for field in resource.not_null:
         if values.get(field) is None:
             values.pop(field, None)
+    if resource is PATHWAY:
+        _with_length(values)
     try:
         db.update(resource.table, row_id, **_to_db(resource, values))
     except sqlite3.IntegrityError as error:
@@ -273,7 +293,7 @@ def create_app(db_path=DEFAULT_DB_PATH):
     def list_buildings(
         q: Optional[str] = Query(
             default=None,
-            description="Search text matched against full name and building code, "
+            description="Search text matched against both names and building code, "
                         "ignoring case, e.g. 'sem' or 'davidson'. Omit to list all."),
         db: CampusDB = Depends(get_db),
     ):
