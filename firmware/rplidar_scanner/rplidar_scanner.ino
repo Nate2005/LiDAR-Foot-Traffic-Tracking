@@ -3,8 +3,8 @@
 #include <HTTPClient.h>
 
 /* ---------- WIFI ---------- */
-const char* WIFI_NAME = "";
-const char* WIFI_PASSWORD = "";
+const char* WIFI_NAME = "Nathan";
+const char* WIFI_PASSWORD = "petrichor-oblong-squint";
 
 void connectWIFI() {
   delay(500);
@@ -33,7 +33,7 @@ void connectWIFI() {
 }
 
 /* ---------- RPLIDAR ---------- */
-const int BUTTON_PIN = 2;
+const int BUTTON_PIN = 0;
 const int MOTOR_PIN = 4;
 const int LIDAR_RX_PIN = 16;
 const int LIDAR_TX_PIN = 17;
@@ -47,7 +47,7 @@ HardwareSerial lidar(2);
 
 struct __attribute__((packed)) Point {
   uint16_t angle;
-  unint16_t distMm;
+  uint16_t distMm;
   uint8_t rev;
 };
 
@@ -61,7 +61,7 @@ uint8_t packetIndex = 0;
 void stopLidar() {
   lidar.write(0xA5);
   lidar.write(0x25);
-  delay(10);
+  delay(100);
   while (lidar.available()) lidar.read();
 }
 
@@ -78,14 +78,14 @@ bool readPacket(uint8_t* pkt) {
   static uint8_t buf[5];
   while (lidar.available()) {
     uint8_t b = lidar.read();
-    if (pktIdx == 0) {
+    if (packetIndex == 0) {
       if (((b >> 1) & 1) == (b & 1)) continue;
-    } else if (pktIdx == 1) {
-      if (!(b & 1)) { pktIdx = 0; continue; }
+    } else if (packetIndex == 1) {
+      if (!(b & 1)) { packetIndex = 0; continue; }
     }
-    buf[pktIdx++] = b;
-    if (pktIdx == 5) {
-      pktIdx = 0;
+    buf[packetIndex++] = b;
+    if (packetIndex == 5) {
+      packetIndex = 0;
       memcpy(pkt, buf, 5);
       return true;
     }
@@ -99,13 +99,13 @@ bool runScan() {
   digitalWrite(MOTOR_PIN, HIGH);
   delay(1500);                                   // let the motor spin up
 
-  if (!lidarStartScan()) {
+  if (!startLidarScan()) {
     Serial.println("Lidar did not respond");
     digitalWrite(MOTOR_PIN, LOW);
     return false;
   }
 
-  pktIdx = 0;
+  packetIndex = 0;
   int rev = -1;
   unsigned long tEnd = 0;
   unsigned long deadline = millis() + SCAN_MS + 3000;
@@ -132,13 +132,13 @@ bool runScan() {
     if (distMm == 0 || quality < MIN_QUALITY) continue;
     if (numPoints >= MAX_POINTS) continue;
 
-    points[numPoints].angleCd = (uint32_t)angleQ6 * 25 / 16;   // /64 * 100
+    points[numPoints].angle = (uint32_t)angleQ6 * 25 / 16;   // /64 * 100
     points[numPoints].distMm = distMm;
     points[numPoints].rev = rev;
     numPoints++;
   }
 
-  lidarStop();
+  stopLidar();
   digitalWrite(MOTOR_PIN, LOW);
 
   if (tEnd == 0) {
@@ -163,7 +163,7 @@ bool postChunk(const uint8_t* data, size_t len, uint32_t scanId, int chunk, int 
 
   HTTPClient http;
   http.setTimeout(10000);
-  if (!http.begin(client, SCAN_URL)) return false;
+  if (!http.begin(client, POST_URL)) return false;
 
   http.addHeader("Content-Type", "application/octet-stream");
   http.addHeader("Api-Key", API_KEY);
