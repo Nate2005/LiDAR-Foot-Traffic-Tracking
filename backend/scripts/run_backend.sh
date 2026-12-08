@@ -14,6 +14,8 @@ pip install -q --group dev
 
 if [ ! -f data/campus_traffic.db ]; then
     python scripts/create_db.py
+    # Remove the new database if loading fails, so the next run starts over
+    python scripts/import_campus.py || { rm -f data/campus_traffic.db; exit 1; }
 fi
 
 exec uvicorn api.main:app --app-dir src

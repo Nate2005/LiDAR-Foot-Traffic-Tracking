@@ -41,3 +41,8 @@ Vue.js
 Vite
 - License: MIT
 - Website: https://vitejs.dev
+
+OpenStreetMap Data
+- License: Open Data Commons Open Database License (ODbL) 1.0
+- Website: https://www.openstreetmap.org/copyright
+- (c) OpenStreetMap contributors. Source of the building outlines in backend/seed/unr_buildings.json.

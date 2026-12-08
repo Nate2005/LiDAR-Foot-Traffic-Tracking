@@ -12,10 +12,17 @@ Table = namedtuple('Table', ['name_column', 'id_column', 'columns'])
 # Table and column names are interpolated into SQL, so only these are accepted
 TABLES = {
     'Building': Table('building_name', 'building_id',
+<<<<<<< HEAD
                       ('building_name', 'building_code', 'outline')),
     'PathwaySegment': Table('pathway_name', 'pathway_id',
                             ('pathway_name', 'boundary', 'allow_riders', 'allow_vehicles',
                              'ada_accessible')),
+=======
+                      ('building_name', 'alt_name', 'building_code', 'outline')),
+    'PathwaySegment': Table('pathway_name', 'pathway_id',
+                            ('pathway_name', 'boundary', 'length_m', 'allow_riders',
+                             'allow_vehicles', 'ada_accessible')),
+>>>>>>> origin/main
     'Intersection': Table('intersection_name', 'intersection_id',
                           ('intersection_name', 'name', 'boundary')),
     'SensorNode': Table('sensor_name', 'sensor_id',
@@ -310,10 +317,17 @@ class CampusDB:
         return list(edges.values())
 
     def search_buildings(self, text):
+<<<<<<< HEAD
         """Return buildings whose full name or building code contains `text`,
         ignoring case, best matches first.
 
         Ranking: exact code match, then name or code starting with `text`,
+=======
+        """Return buildings whose name, alternate name or building code contains
+        `text`, ignoring case, best matches first.
+
+        Ranking: exact code match, then a name or code starting with `text`,
+>>>>>>> origin/main
         then any other match; ties are broken by building_id.
 
         Args:
@@ -325,9 +339,17 @@ class CampusDB:
         rows = self.conn.execute(
             "SELECT * FROM Building "
             "WHERE building_name LIKE :contains ESCAPE '\\' "
+<<<<<<< HEAD
             "   OR building_code LIKE :contains ESCAPE '\\' "
             "ORDER BY building_code = :text COLLATE NOCASE DESC, "
             "         (building_name LIKE :prefix ESCAPE '\\' "
+=======
+            "   OR alt_name LIKE :contains ESCAPE '\\' "
+            "   OR building_code LIKE :contains ESCAPE '\\' "
+            "ORDER BY building_code = :text COLLATE NOCASE DESC, "
+            "         (building_name LIKE :prefix ESCAPE '\\' "
+            "          OR COALESCE(alt_name, '') LIKE :prefix ESCAPE '\\' "
+>>>>>>> origin/main
             "          OR building_code LIKE :prefix ESCAPE '\\') DESC, "
             "         building_id",
             {'text': text, 'contains': contains, 'prefix': prefix},
