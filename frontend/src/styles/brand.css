@@ -1,0 +1,10 @@
+/* University of Nevada, Reno brand colors and fonts.
+   https://www.unr.edu/marketing-communications/brand/visual-identity/color-system */
+:root {
+  --unr-blue: #143460; /* Nevada Blue */
+  --unr-silver: #d8e1e9; /* Nevada Silver (the UNR gray) */
+  --unr-black: #0f1822;
+  --unr-white: #ffffff;
+  --font-body: 'DM Sans', Arial, sans-serif; /* UNR secondary typeface */
+  --font-heading: 'Aleo', Georgia, serif; /* UNR primary typeface */
+}

@@ -1,22 +1,133 @@
+/**
+ * Creates the MapLibre map and the route-drawing controls.
+ *
+ * Clicking the map picks a start and end node (snapped to the nearest node
+ * within MAX_SNAP_METERS). The search panel can instead call showRoute() with
+ * node IDs directly. Both paths end in draw(), which updates the markers,
+ * the route line, and the status box.
+ */
 import { PMTiles, Protocol } from 'pmtiles'
 import * as maplibregl from 'maplibre-gl'
-import type { StyleSpecification } from 'maplibre-gl'
+import type { StyleSpecification, GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
-export async function createMap(
-  container: string,
-  style: StyleSpecification
-) {
-  const archiveUrl = '/unr.pmtiles'
+import type { NodeId, RouteResult } from './router'
+import { loadNetworks, findRoute } from './routing'
+import type { TravelMode } from '../types/route'
 
+/** Route line color for each mode. ADA takes priority over the mode color. */
+const ROUTE_COLORS = {
+  walking: '#ff0000', // red
+  bike: '#ff8c00',    // orange
+  ada: '#7fd8ff',     // light blue
+} as const
+
+function routeColor(mode: TravelMode, ada: boolean): string {
+  return ada ? ROUTE_COLORS.ada : ROUTE_COLORS[mode]
+}
+
+/** A node from nodes.json. Building fields are present only on entrance nodes. */
+interface NodeRecord {
+  id: NodeId
+  lat: number
+  lon: number
+  type: string
+  building?: string
+  building_code?: string
+  entrance_number?: number
+}
+
+/** The object returned by createMap(). The page uses it to control the map. */
+export interface CampusMap {
+  /** The underlying MapLibre instance. Call map.remove() when the page unmounts. */
+  map: maplibregl.Map
+  /** Draw a route between two node IDs using the given mode and ADA setting. */
+  showRoute(fromNodeId: NodeId, toNodeId: NodeId, mode: TravelMode, ada: boolean): void
+  /** Change mode or ADA. Redraws the current route if there is one. */
+  setOptions(mode: TravelMode, ada: boolean): void
+  /** Clear the start and end points and the route. */
+  clear(): void
+}
+
+/** A map click farther than this from any node is ignored (meters). */
+const MAX_SNAP_METERS = 40
+
+/** Empty GeoJSON collection, used to clear a layer. */
+const EMPTY_FC = { type: 'FeatureCollection' as const, features: [] }
+
+const MODE_LABEL: Record<TravelMode, string> = {
+  walking: 'Walking',
+  bike: 'Bike',
+}
+
+/** Straight-line distance in meters between two lon/lat points (haversine formula). */
+function haversine(lon1: number, lat1: number, lon2: number, lat2: number): number {
+  const R = 6371000
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(a))
+}
+
+/**
+ * Returns the node closest to a point, or null if nothing is within MAX_SNAP_METERS.
+ * Checks every node, which is fine for about 554 nodes.
+ */
+function nearestNode(nodes: NodeRecord[], lng: number, lat: number): NodeRecord | null {
+  let best: NodeRecord | null = null
+  let bestDist = Infinity
+  for (const n of nodes) {
+    const d = haversine(lng, lat, n.lon, n.lat)
+    if (d < bestDist) {
+      bestDist = d
+      best = n
+    }
+  }
+  return best && bestDist <= MAX_SNAP_METERS ? best : null
+}
+
+/** Human-readable name for a node: building name for entrances, otherwise the ID. */
+function nodeLabel(n: NodeRecord): string {
+  if (n.building) {
+    return n.entrance_number ? `${n.building} (entrance ${n.entrance_number})` : n.building
+  }
+  return n.id
+}
+
+/** Wraps a route in a GeoJSON Feature for the map source. Empty if there's no route. */
+function toFeature(route: RouteResult | null) {
+  return route
+    ? { type: 'Feature' as const, geometry: route.geometry, properties: {} }
+    : EMPTY_FC
+}
+
+/**
+ * Builds the map, loads routing data, and wires up clicks and status.
+ * Resolves once the map object exists. Layers are added after the style loads.
+ */
+export async function createMap(
+  container: string | HTMLElement,
+  style: StyleSpecification
+): Promise<CampusMap> {
+  // Load the routing networks and node list together.
+  const [networks, nodes] = await Promise.all([
+    loadNetworks(),
+    fetch('/nodes.json').then(r => r.json()).then(j => j.nodes as NodeRecord[]),
+  ])
+  const nodeById = new Map(nodes.map(n => [n.id, n]))
+
+  // Register the PMTiles protocol so the basemap can read unr.pmtiles.
+  const archiveUrl = '/unr.pmtiles'
   const protocol = new Protocol({ metadata: true })
   const archive = new PMTiles(archiveUrl)
-
   protocol.add(archive)
   maplibregl.addProtocol('pmtiles', protocol.tile)
+  await archive.getHeader()
 
-  const header = await archive.getHeader()
-
+  // Point the style's "unr" source at the PMTiles archive.
   style.sources.unr = {
     type: 'vector',
     url: `pmtiles://${archiveUrl}`
@@ -24,49 +135,239 @@ export async function createMap(
 
   maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs')
 
-
-  //bounries so that the user cant see the map
-  //also includes the starting point be the quad
   const map = new maplibregl.Map({
     container,
     style,
-    //center: [header.centerLon, header.centerLat],
-    center: [-119.81452, 39.53860 ],
+    center: [-119.81452, 39.53860],
     zoom: 16,
     minZoom: 15,
     maxZoom: 19,
     attributionControl: false
   })
 
+  const attributionControl = new maplibregl.AttributionControl({
+    compact: false, // Ensures it stays expanded and clearly visible rather than collapsing into an info icon
+    customAttribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+  })
+  map.addControl(attributionControl, 'bottom-right')
+
+  // Current selection and travel options, used for routing
+  let start: NodeRecord | null = null
+  let end: NodeRecord | null = null
+  let mode: TravelMode = 'walking'
+  let ada = false
+
+  /**
+   * Note that this status box was used for debug routes, kept if needed
+   **/
+
+  // Status box for info on routes (hidden until a route exists)
+  const status = document.createElement('div')
+  status.style.cssText =
+    'display:none;position:absolute;top:170px;left:10px;background:white;padding:6px 10px;' +
+    'z-index:1000;font:14px sans-serif;border-radius:4px;max-width:680px'
+  map.getContainer().appendChild(status)
+
+  /** Hides and clears the status box when there is no route to display. */
+  function hideStatus() {
+    status.style.display = 'none'
+    status.innerHTML = ''
+  }
+
+  /** Replaces the status box contents with the given lines plus a Clear button. */
+  function setStatus(lines: string[]) {
+    status.style.display = 'block'
+    status.innerHTML = ''
+    for (const line of lines) {
+      const div = document.createElement('div')
+      div.textContent = line
+      status.appendChild(div)
+    }
+    const btn = document.createElement('button')
+    btn.textContent = 'Clear'
+    btn.style.cssText = `
+      margin-top: 6px;
+      cursor: pointer;
+      background-color: var(--unr-blue);
+      border: 1px solid var(--unr-blue);
+      color: var(--unr-white);
+      padding: 4px 8px;
+      border-radius: 4px;
+    `
+    btn.onclick = () => clear()
+    status.appendChild(btn)
+  }
+
+  /** Label for the current option, for the status line (e.g. "ADA" or "Walking"). */
+  function describeMode(): string {
+    return ada ? 'ADA' : MODE_LABEL[mode]
+  }
+
+  /**
+   * Redraws everything from the current state: start/end markers, the route
+   * line and its color, and the status text. Safe to call at any time.
+   */
+  function draw() {
+    // The layers don't exist until the style loads. addGraphLayers() calls draw() when they do.
+    if (!map.getSource('campus-selection')) return
+
+    // Markers: A for start, B for end.
+    const markers = []
+    if (start) {
+      markers.push({
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: [start.lon, start.lat] },
+        properties: { label: 'A' }
+      })
+    }
+    if (end) {
+      markers.push({
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: [end.lon, end.lat] },
+        properties: { label: 'B' }
+      })
+    }
+    ;(map.getSource('campus-selection') as GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: markers
+    })
+
+    // Without both endpoints there's no route yet.
+    if (!start || !end) {
+      ;(map.getSource('campus-route') as GeoJSONSource).setData(EMPTY_FC)
+      map.setPaintProperty('campus-route', 'line-color', routeColor(mode, ada))
+      hideStatus()
+      return
+    }
+
+    // Both endpoints are set: compute and draw the route for the current mode.
+    const route = findRoute(networks, start.id, end.id, mode, ada)
+    ;(map.getSource('campus-route') as GeoJSONSource).setData(toFeature(route))
+    map.setPaintProperty('campus-route', 'line-color', routeColor(mode, ada))
+
+    if (!route) {
+      hideStatus()
+      return
+    }
+
+    setStatus([
+      `${nodeLabel(start)} → ${nodeLabel(end)}`,
+      `${describeMode()}: ${Math.round(route.distance)} m`,
+    ])
+  }
+
+  /** Clears both endpoints and the route. */
+  function clear() {
+    start = null
+    end = null
+    draw()
+  }
+
+  /** Changes mode or ADA without changing the endpoints. */
+  function setOptions(nextMode: TravelMode, nextAda: boolean) {
+    mode = nextMode
+    ada = nextAda
+    draw()
+  }
+
+  /** Sets the endpoints from node IDs (used by the search panel). */
+  function showRoute(fromNodeId: NodeId, toNodeId: NodeId, nextMode: TravelMode, nextAda: boolean) {
+    const from = nodeById.get(fromNodeId)
+    const to = nodeById.get(toNodeId)
+    if (!from || !to) {
+      hideStatus()
+      return
+    }
+    start = from
+    end = to
+    mode = nextMode
+    ada = nextAda
+    draw()
+  }
+
+  // Map clicks: the first click sets the start. The next click sets the end.
+  // Clicking again after a full route starts a new one.
+  map.on('click', e => {
+    const node = nearestNode(nodes, e.lngLat.lng, e.lngLat.lat)
+    if (!node) {
+      return
+    }
+    if (!start || end) {
+      start = node
+      end = null
+    } else {
+      end = node
+    }
+    draw()
+  })
+
+  /** Adds the campus data layers and the route and selection layers. */
+  function addGraphLayers(map: maplibregl.Map) {
+    // Blue walkway lines (drawn beneath the nodes).
+    map.addSource('campus-graph-edges', {
+      type: 'geojson',
+      data: '/campus_graph_edges.geojson'
+    })
+    map.addLayer({
+      id: 'campus-graph-edges',
+      type: 'line',
+      source: 'campus-graph-edges',
+      paint: { 'line-color': '#1500ff', 'line-width': 2 }
+    })
+
+    // Black node dots.
+    map.addSource('campus-graph', {
+      type: 'geojson',
+      data: '/campus_graph_connected.geojson'
+    })
+    map.addLayer({
+      id: 'campus-graph-nodes',
+      type: 'circle',
+      source: 'campus-graph',
+      paint: { 'circle-radius': 3, 'circle-color': '#000000' }
+    })
+
+    // The route line. Its color is set by draw(), so the default here doesn't matter.
+    map.addSource('campus-route', { type: 'geojson', data: EMPTY_FC })
+    map.addLayer({
+      id: 'campus-route',
+      type: 'line',
+      source: 'campus-route',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ff0000', 'line-width': 5 }
+    })
+
+    // White rings marking the start and end points.
+    map.addSource('campus-selection', { type: 'geojson', data: EMPTY_FC })
+    map.addLayer({
+      id: 'campus-selection',
+      type: 'circle',
+      source: 'campus-selection',
+      paint: {
+        'circle-radius': 9,
+        'circle-color': '#ffffff',
+        'circle-stroke-color': '#ff0000',
+        'circle-stroke-width': 3
+      }
+    })
+
+    draw()
+  }
+
+  // Add layers once the style is ready. If it's already loaded, add them now.
+  if (map.isStyleLoaded()) {
+    addGraphLayers(map)
+  } else {
+    map.once('load', () => addGraphLayers(map))
+  }
+
+  // Keep the view within campus.
   map.setMaxBounds([
     [-119.83, 39.53],
     [-119.80, 39.56]
   ])
 
-  map.addControl(
-    new maplibregl.NavigationControl(),
-     'top-right'
-  )
+  map.addControl(new maplibregl.NavigationControl(), 'top-right')
 
-
-    //Debug Tool for lat and long///////////////////////////////////////////////////////////////////  
-  const coordsDiv = document.createElement('div')
-coordsDiv.style.position = 'absolute'
-coordsDiv.style.bottom = '10px'
-coordsDiv.style.left = '10px'
-coordsDiv.style.background = 'white'
-coordsDiv.style.padding = '4px 8px'
-coordsDiv.style.zIndex = '1000'
-map.getContainer().appendChild(coordsDiv)
-
-map.on('move', () => { const center = map.getCenter()
- const zoom = map.getZoom()
-// const z = Math.floor(zoom)
- //const scale = Math.pow(2, z)
- //const x = Math.floor(  ((center.lng + 180) / 360) * scale )
- //const y = Math.floor(  (   (1 -    Math.log(     Math.tan(center.lat * Math.PI / 180) +     1 / Math.cos(center.lat * Math.PI / 180)    ) / Math.PI   ) / 2  ) * scale )
- coordsDiv.textContent =  `${center.lat.toFixed(5)}, ${center.lng.toFixed(5)},z${zoom.toFixed(2)}`}) //${z}/${x}/${y}
-//  ////////////////////////////
-
-  return map
+  return { map, showRoute, setOptions, clear }
 }

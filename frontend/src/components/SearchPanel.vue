@@ -1,33 +1,44 @@
 <template>
+  <!-- Floating search panel: From and To boxes, a dropdown, and the travel filters. -->
   <div class="search-overlay">
     <label class="field">
       <span class="label">From</span>
-      <input class="search-input" :value="fromLabel" readonly aria-label="From" />
+      <input
+        class="search-input"
+        v-model="fromText"
+        placeholder="Search buildings..."
+        aria-label="From"
+        autocomplete="off"
+        @focus="onFocus('from')"
+        @input="onInput('from')"
+        @blur="onBlur"
+      />
     </label>
 
     <label class="field">
       <span class="label">To</span>
       <input
-        ref="toInput"
         class="search-input"
         v-model="toText"
         placeholder="Search buildings..."
         aria-label="To"
         autocomplete="off"
-        @focus="open = true"
-        @input="onInput"
+        @focus="onFocus('to')"
+        @input="onInput('to')"
+        @blur="onBlur"
       />
     </label>
 
-    <ul v-if="open && suggestions.length" class="dropdown" role="listbox">
+    <!-- Shown while a box has focus. @mousedown.prevent keeps the input focused so blur doesn't fire first. -->
+    <ul v-if="activeField && suggestions.length" class="dropdown" role="listbox">
       <li
-        v-for="building in suggestions"
-        :key="building.id"
+        v-for="option in suggestions"
+        :key="option.id"
         role="option"
         class="item"
-        @mousedown.prevent="selectBuilding(building)"
+        @mousedown.prevent="chooseOption(option)"
       >
-        {{ building.name }}
+        {{ option.name }}
       </li>
     </ul>
 
@@ -36,91 +47,45 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+/**
+ * Search panel. Its logic lives in useRouteSearch; this file only wires the
+ * composable to the template and re-emits its results to the parent page.
+ */
+import { onMounted } from 'vue'
 import RouteFilterBar from './RouteFilterBar.vue'
-import { buildings } from '../data/buildings'
-import type { Building, RouteRequest, TravelMode } from '../types/route'
+import { useRouteSearch } from '../composables/useRouteSearch'
+import type { RouteRequest, TravelMode } from '../types/route'
 
-const STORAGE_KEY = 'recentSearches'
-const MAX_RECENT = 5
+/** `route` fires when a full request is ready. `options` fires when the mode or ADA changes. */
+const emit = defineEmits<{
+  route: [request: RouteRequest]
+  options: [options: { mode: TravelMode; ada: boolean }]
+}>()
 
-const emit = defineEmits<{ route: [request: RouteRequest] }>()
+const {
+  fromText,
+  toText,
+  activeField,
+  mode,
+  ada,
+  suggestions,
+  onFocus,
+  onBlur,
+  onInput,
+  chooseOption,
+  selectBuilding,
+  submitRoute,
+  prefillCurrentLocation,
+  init,
+} = useRouteSearch(
+  (request) => emit('route', request),
+  (options) => emit('options', options),
+)
 
-const fromLabel = ref('')
-const toText = ref('')
-const selected = ref<Building | null>(null)
-const open = ref(false)
-const mode = ref<TravelMode>('walking')
-const ada = ref(false)
-const recentSearches = ref<Building[]>([])
+// Set up the From default and recent searches once the panel is mounted.
+onMounted(init)
 
-const suggestions = computed<Building[]>(() => {
-  const query = toText.value.trim().toLowerCase()
-  if (!query) return recentSearches.value
-  return buildings.filter((b) => b.name.toLowerCase().includes(query))
-})
-
-function prefillCurrentLocation() {
-  fromLabel.value = 'Current location'
-}
-
-function loadRecentSearches() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    const ids: string[] = raw ? JSON.parse(raw) : []
-    recentSearches.value = ids
-      .map((id) => buildings.find((b) => b.id === id))
-      .filter((b): b is Building => Boolean(b))
-      .slice(0, MAX_RECENT)
-  } catch {
-    recentSearches.value = []
-  }
-}
-
-function saveRecentSearch(building: Building) {
-  const next = [building, ...recentSearches.value.filter((b) => b.id !== building.id)].slice(
-    0,
-    MAX_RECENT,
-  )
-  recentSearches.value = next
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next.map((b) => b.id)))
-  } catch {
-    // storage unavailable: recents just won't persist
-  }
-}
-
-function onInput() {
-  selected.value = null
-  open.value = true
-}
-
-function selectBuilding(building: Building) {
-  selected.value = building
-  toText.value = building.name
-  open.value = false
-  saveRecentSearch(building)
-  submitRoute()
-}
-
-function submitRoute() {
-  if (!selected.value) return
-  emit('route', {
-    fromId: null,
-    toId: selected.value.id,
-    mode: mode.value,
-    ada: ada.value,
-  })
-}
-
-// Re-route when a filter changes after a destination was chosen.
-watch([mode, ada], submitRoute)
-
-onMounted(() => {
-  prefillCurrentLocation()
-  loadRecentSearches()
-})
-
+// Expose these so a parent can drive the panel directly if needed.
 defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
 </script>
 
@@ -135,11 +100,13 @@ defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
   min-width: 260px;
   max-width: calc(100vw - 24px);
 
-  background: white;
+  background: var(--unr-white);
   border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 2px 12px rgba(15, 24, 34, 0.2);
 
   padding: 8px;
+  font-family: var(--font-body);
+  color: var(--unr-black);
 }
 
 .field {
@@ -151,18 +118,32 @@ defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
 
 .label {
   width: 36px;
+  font-family: var(--font-body);
   font-size: 13px;
-  color: #555;
+  color: var(--unr-blue);
 }
 
 .search-input {
   flex: 1;
   height: 40px;
   box-sizing: border-box;
+  font-family: var(--font-body);
   font-size: 16px;
+  color: var(--unr-black);
+  background: var(--unr-white);
   padding: 0 12px;
   border-radius: 6px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--unr-silver);
+}
+
+.search-input::placeholder {
+  color: var(--unr-blue);
+  opacity: 0.6;
+}
+
+.search-input:focus-visible {
+  outline: 2px solid var(--unr-blue);
+  outline-offset: 1px;
 }
 
 .dropdown {
@@ -171,18 +152,20 @@ defineExpose({ prefillCurrentLocation, selectBuilding, submitRoute })
   padding: 4px 0;
   max-height: 240px;
   overflow-y: auto;
-  border: 1px solid #ddd;
+  border: 1px solid var(--unr-silver);
   border-radius: 6px;
-  background: white;
+  background: var(--unr-white);
 }
 
 .item {
+  font-family: var(--font-body);
   padding: 10px 12px;
   cursor: pointer;
   font-size: 15px;
+  color: var(--unr-black);
 }
 
 .item:hover {
-  background: #eef6fd;
+  background: var(--unr-silver);
 }
 </style>
