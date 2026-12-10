@@ -104,13 +104,15 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    name: Deploy to Raspberry Pi
+    name: Deploy to server (self-hosted runner)
     needs: [backend, frontend]
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/website') ||
       (github.event_name == 'workflow_dispatch' && inputs.deploy)
-    # Runs on the self-hosted runner installed on the Pi (label: pi).
-    runs-on: [self-hosted, pi]
+    # Runs on a self-hosted runner. Default is the Pi (label: pi). To deploy to
+    # another machine, set the repository variable DEPLOY_RUNNER_LABELS, e.g.
+    # ["self-hosted","macOS"].
+    runs-on: ${{ fromJSON(vars.DEPLOY_RUNNER_LABELS || '["self-hosted","pi"]') }}
     environment: production
     concurrency:
       group: deploy-production
@@ -118,6 +120,8 @@ jobs:
     env:
       # Set a repository variable called DEPLOY_ROOT to change this.
       DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT || '/var/www/html' }}
+      # Optional repository variable SMOKE_URL, e.g. http://localhost:8080/
+      SMOKE_URL: ${{ vars.SMOKE_URL }}
     steps:
       - name: Download the tested build
         uses: actions/download-artifact@v4
@@ -129,6 +133,7 @@ jobs:
         # The map data (unr.pmtiles, fonts, worker, geojson) is not in git; it
         # lives on the Pi. Those paths are excluded so --delete never removes them.
         run: |
+          mkdir -p "$DEPLOY_ROOT"
           rsync -a --delete \
             --exclude 'unr.pmtiles' \
             --exclude 'fonts/' \
@@ -139,9 +144,16 @@ jobs:
             --exclude 'nodes.json' \
             --exclude '*.pmtiles' \
             dist/ "$DEPLOY_ROOT/"
-          sudo -n systemctl reload nginx
+          # Only the Pi (Linux + systemd) has nginx to reload.
+          if [ "$(uname -s)" = "Linux" ] && command -v systemctl >/dev/null 2>&1; then
+            sudo -n systemctl reload nginx
+          fi
 
       - name: Smoke test the live site
         run: |
-          curl -fsS -H "Host: unrwalkingmap.com" http://127.0.0.1/ | grep -q 'id="app"'
+          if [ -n "$SMOKE_URL" ]; then
+            curl -fsS "$SMOKE_URL" | grep -q 'id="app"'
+          else
+            curl -fsS -H "Host: unrwalkingmap.com" http://127.0.0.1/ | grep -q 'id="app"'
+          fi
           echo "Deployed commit ${GITHUB_SHA::7} is serving."
