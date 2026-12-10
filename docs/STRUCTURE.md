@@ -31,7 +31,7 @@ LiDAR-Foot-Traffic-Tracking/
 │   │   ├── processing/           LiDAR scan -> counts/density grids
 │   │   └── monitoring/           monitor.py: Pi health checks and alerts
 │   ├── scripts/                  create_db.py, seed_db.py, archive_db.sh, run_backend.sh,
-│   │                             import_campus.py
+│   │                             import_campus.py, upgrade_db.py
 │   ├── tests/
 │   │   ├── unit/                 test_api_buildings.py, test_campus_db.py, test_pathway_ada.py,
 │   │   │                         test_listener.py

@@ -83,3 +83,16 @@ CREATE TABLE readings (
     value REAL NOT NULL,
     time TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- People counted by a sensor at a moment in time. Uploaded through the API.
+-- timestamp is UTC text, always 'YYYY-MM-DDTHH:MM:SS.ffffffZ' so that text
+-- comparison orders it correctly.
+CREATE TABLE TrafficReading (
+    reading_id INTEGER PRIMARY KEY,
+    sensor_id INTEGER NOT NULL,
+    timestamp TIMESTAMP NOT NULL,
+    people_count REAL NOT NULL CHECK (people_count >= 0),
+    FOREIGN KEY (sensor_id) REFERENCES SensorNode(sensor_id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_traffic_reading_sensor_time ON TrafficReading (sensor_id, timestamp);

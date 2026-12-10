@@ -1,0 +1,28 @@
+# systemd service for the backend API (served by nginx at /api/, see
+# deploy/nginx/unrwalkingmap.conf). Install with:
+#
+#   sed -e "s|@BACKEND@|$PWD/backend|" -e "s|@USER@|$USER|" \
+#       deploy/systemd/capstone.service | sudo tee /etc/systemd/system/capstone.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now capstone
+#
+# Each start runs backend/scripts/run_backend.sh, which sets up the venv,
+# dependencies and database when needed, then starts uvicorn. To update, copy
+# in the new code and `sudo systemctl restart capstone`. Setup output and
+# errors: journalctl -u capstone
+
+[Unit]
+Description=UNR Walking Map API (LiDAR foot traffic backend)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@BACKEND@
+ExecStart=/bin/bash @BACKEND@/scripts/run_backend.sh --prod --host 127.0.0.1 --port 8000 --proxy-headers
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
