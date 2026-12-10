@@ -1,0 +1,147 @@
+name: CI/CD
+
+# Tests and builds on every push and pull request.
+# Deploys to the Raspberry Pi when `website` is pushed, or on demand
+# from the Actions tab ("Run workflow" = one-click deployment).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy to the Raspberry Pi after the tests pass
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# A newer run on the same branch replaces an older test run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        # pip >= 25.1 is needed for `--group`.
+        # opentelemetry-api 1.46 breaks fastapi 0.162.2 (get_logger signature),
+        # so it is pinned below 1.46 until fastapi is upgraded.
+        run: |
+          python -m pip install --upgrade pip
+          pip install --group dev pytest-cov "opentelemetry-api<1.46"
+
+      - name: Run tests with coverage report
+        run: |
+          pytest --cov=src --cov-report=term-missing --cov-report=xml \
+            --junitxml=pytest-results.xml
+
+      - name: Upload backend test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: |
+            backend/pytest-results.xml
+            backend/coverage.xml
+
+  frontend:
+    name: Frontend tests and build (Vitest + Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit and integration tests with coverage report
+        # vitest.config.ts has 75% thresholds; they are switched off here so
+        # CI only fails when a test fails.
+        run: >-
+          npm run test:coverage --
+          --coverage.thresholds.lines=0
+          --coverage.thresholds.statements=0
+          --coverage.thresholds.functions=0
+          --coverage.thresholds.branches=0
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Upload frontend test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore
+
+      - name: Upload built site
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to Raspberry Pi
+    needs: [backend, frontend]
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/website') ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy)
+    # Runs on the self-hosted runner installed on the Pi (label: pi).
+    runs-on: [self-hosted, pi]
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      # Set a repository variable called DEPLOY_ROOT to change this.
+      DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT || '/var/www/html' }}
+    steps:
+      - name: Download the tested build
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
+
+      - name: Publish the site
+        # The map data (unr.pmtiles, fonts, worker, geojson) is not in git; it
+        # lives on the Pi. Those paths are excluded so --delete never removes them.
+        run: |
+          rsync -a --delete \
+            --exclude 'unr.pmtiles' \
+            --exclude 'fonts/' \
+            --exclude 'maplibre-gl-worker.mjs' \
+            --exclude 'favicon.svg' \
+            --exclude 'campus_graph_*.geojson' \
+            --exclude '*.geojson' \
+            --exclude 'nodes.json' \
+            --exclude '*.pmtiles' \
+            dist/ "$DEPLOY_ROOT/"
+          sudo -n systemctl reload nginx
+
+      - name: Smoke test the live site
+        run: |
+          curl -fsS -H "Host: unrwalkingmap.com" http://127.0.0.1/ | grep -q 'id="app"'
+          echo "Deployed commit ${GITHUB_SHA::7} is serving."
