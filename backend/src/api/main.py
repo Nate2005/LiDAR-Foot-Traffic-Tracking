@@ -267,6 +267,11 @@ def create_app(db_path=DEFAULT_DB_PATH):
     app = FastAPI(title="UNR Walking Map API")
     app.state.db_path = db_path
 
+    @app.get('/health', tags=['health'])
+    def health():
+        """Liveness check used by the Pi monitor. Does not touch the database."""
+        return {"status": "ok"}
+
     # --- Buildings ---
 
     @app.get('/buildings', response_model=list[BuildingOut], tags=['buildings'])
