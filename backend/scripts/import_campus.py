@@ -34,7 +34,18 @@ def import_graph(db, features):
         if feature['geometry']['type'] != 'LineString':
             continue
         properties = feature['properties']
-        start, end = properties['from'], properties['to']
+        # The full graph uses from/to; smaller_walkways.geojson uses start_node/end_node
+        start = properties.get('from', properties.get('start_node'))
+        end = properties.get('to', properties.get('end_node'))
+        # smaller_walkways.geojson has no Point features: make the intersection
+        # from the line's first/last position
+        coords = feature['geometry']['coordinates']
+        for node, position in ((start, coords[0]), (end, coords[-1])):
+            if node not in node_ids:
+                node_ids[node], created = db.get_or_create(
+                    'Intersection', intersection_name=f'node-{node}',
+                    boundary=json.dumps({'type': 'Point', 'coordinates': position}))
+                counts['intersections'] += created
         length = properties.get('weight_m')
         if length is None:
             length = line_length_m(feature['geometry'])
@@ -71,7 +82,9 @@ def _load(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--graph', default=os.path.join(SEED_DIR, 'campus_graph_connected.geojson'),
+    # MVP: default to the small walkway set. The full graph is still in seed/:
+    # pass --graph seed/campus_graph_connected.geojson to use it.
+    parser.add_argument('--graph', default=os.path.join(SEED_DIR, 'smaller_walkways.geojson'),
                         help='path graph GeoJSON (default: the one in backend/seed/)')
     parser.add_argument('--buildings', default=os.path.join(SEED_DIR, 'unr_buildings.json'),
                         help='JSON from scrape_buildings.py (default: the one in backend/seed/)')

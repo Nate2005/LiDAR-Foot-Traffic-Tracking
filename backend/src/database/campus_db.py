@@ -32,7 +32,12 @@ TABLES = {
     'TrafficEvent': Table('event_name', 'event_id',
                           ('event_name', 'intersection_id', 'start_time', 'end_time',
                            'average_density', 'peak_density', 'peak_event_duration')),
+    # Readings have no name column; look them up by reading_id
+    'TrafficReading': Table(None, 'reading_id', ('sensor_id', 'timestamp', 'people_count')),
 }
+
+# Where a sensor can be attached, for the traffic reading queries
+SENSOR_LOCATIONS = ('pathway_id', 'intersection_id')
 
 
 def _table(table):
@@ -144,6 +149,8 @@ class CampusDB:
             name: Value to match against the table's name column.
         """
         spec = _table(table)
+        if spec.name_column is None:
+            raise ValueError(f"{table} has no name column")
         row = self.conn.execute(
             f"SELECT * FROM {table} WHERE {spec.name_column} = ?", (name,)
         ).fetchone()
@@ -315,6 +322,121 @@ class CampusDB:
             if linked is not None:
                 edge['intersection_ids'].append(linked)
         return list(edges.values())
+
+    # --- Traffic readings ---
+    # Timestamps are compared as text, so callers must pass them in the stored
+    # format described in schema.sql.
+
+    def add_readings(self, sensor_id, readings):
+        """Insert readings for one sensor atomically and return their new IDs.
+
+        Args:
+            sensor_id: ID of the sensor that took the readings.
+            readings: Iterable of (timestamp, people_count) pairs.
+        """
+        ids = []
+        with self.transaction():
+            for timestamp, people_count in readings:
+                cursor = self.conn.execute(
+                    "INSERT INTO TrafficReading (sensor_id, timestamp, people_count) "
+                    "VALUES (?, ?, ?)",
+                    (sensor_id, timestamp, people_count),
+                )
+                ids.append(cursor.lastrowid)
+        return ids
+
+    def find_readings(self, sensor_id=None, pathway_id=None, intersection_id=None,
+                      start=None, end=None, limit=None, newest_first=False):
+        """Return readings as dicts ordered by time, filtered by any of the arguments.
+
+        pathway_id and intersection_id select the readings of every sensor
+        currently attached there.
+
+        Args:
+            sensor_id: Only readings from this sensor.
+            pathway_id: Only readings from sensors on this pathway.
+            intersection_id: Only readings from sensors at this intersection.
+            start: Only readings at or after this timestamp.
+            end: Only readings before this timestamp.
+            limit: Return at most this many rows.
+            newest_first: Order newest first instead of oldest first.
+        """
+        conditions, params = [], []
+        for column, value in (('r.sensor_id', sensor_id), ('s.pathway_id', pathway_id),
+                              ('s.intersection_id', intersection_id)):
+            if value is not None:
+                conditions.append(f"{column} = ?")
+                params.append(value)
+        if start is not None:
+            conditions.append("r.timestamp >= ?")
+            params.append(start)
+        if end is not None:
+            conditions.append("r.timestamp < ?")
+            params.append(end)
+        where = ' AND '.join(conditions) or '1'
+        direction = 'DESC' if newest_first else 'ASC'
+        query = (
+            "SELECT r.* FROM TrafficReading r "
+            "JOIN SensorNode s ON s.sensor_id = r.sensor_id "
+            f"WHERE {where} ORDER BY r.timestamp {direction}, r.reading_id {direction}"
+        )
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
+        return [dict(row) for row in self.conn.execute(query, params)]
+
+    def delete_readings(self, sensor_id, start=None, end=None):
+        """Delete a sensor's readings, optionally only within [start, end).
+        Return how many were removed.
+
+        Args:
+            sensor_id: ID of the sensor.
+            start: Only delete readings at or after this timestamp.
+            end: Only delete readings before this timestamp.
+        """
+        conditions, params = ["sensor_id = ?"], [sensor_id]
+        if start is not None:
+            conditions.append("timestamp >= ?")
+            params.append(start)
+        if end is not None:
+            conditions.append("timestamp < ?")
+            params.append(end)
+        with self.transaction():
+            cursor = self.conn.execute(
+                f"DELETE FROM TrafficReading WHERE {' AND '.join(conditions)}", params)
+        return cursor.rowcount
+
+    def latest_readings(self, location, since, location_id=None):
+        """Return the newest reading of each sensor attached to a pathway or an
+        intersection, ignoring readings older than `since`.
+
+        Each dict has sensor_id, location_id, timestamp and people_count; the
+        last two are None for a sensor with no reading since `since`.
+
+        Args:
+            location: 'pathway_id' or 'intersection_id'.
+            since: Earliest timestamp to count as current.
+            location_id: Only sensors at this pathway or intersection.
+        """
+        if location not in SENSOR_LOCATIONS:
+            raise ValueError(f"Unknown sensor location '{location}'")
+        params = [since]
+        where = f"s.{location} IS NOT NULL"
+        if location_id is not None:
+            where += f" AND s.{location} = ?"
+            params.append(location_id)
+        rows = self.conn.execute(
+            f"SELECT s.sensor_id, s.{location} AS location_id, "
+            "       r.timestamp, r.people_count "
+            "FROM SensorNode s "
+            "LEFT JOIN TrafficReading r ON r.reading_id = ("
+            "    SELECT reading_id FROM TrafficReading "
+            "    WHERE sensor_id = s.sensor_id AND timestamp >= ? "
+            "    ORDER BY timestamp DESC, reading_id DESC LIMIT 1) "
+            f"WHERE {where} ORDER BY location_id, s.sensor_id",
+            params,
+        )
+        return [dict(row) for row in rows]
 
     def search_buildings(self, text):
 <<<<<<< HEAD
