@@ -3,8 +3,8 @@
 #include <HTTPClient.h>
 
 /* ---------- WIFI ---------- */
-const char* WIFI_NAME = "Nathan";
-const char* WIFI_PASSWORD = "petrichor-oblong-squint";
+const char* WIFI_NAME = "";
+const char* WIFI_PASSWORD = "";
 
 void connectWIFI() {
   delay(500);
@@ -66,12 +66,17 @@ void stopLidar() {
 }
 
 bool startLidarScan() {
+  stopLidar();
   lidar.write(0xA5);
   lidar.write(0x20);
 
   uint8_t desc[7];
-  if (lidar.readBytes(desc, 7) != 7) return false;
-  return desc[0] == 0xA5 && desc[1] == 0x5A;
+  size_t n = lidar.readBytes(desc, 7);
+  Serial.printf("Descriptor: %u bytes:", (unsigned)n);
+  for (size_t i = 0; i < n; i++) Serial.printf(" %02X", desc[i]);
+  Serial.println();
+
+  return n == 7 && desc[0] == 0xA5 && desc[1] == 0x5A;
 }
 
 bool readPacket(uint8_t* pkt) {
@@ -166,7 +171,7 @@ bool postChunk(const uint8_t* data, size_t len, uint32_t scanId, int chunk, int 
   if (!http.begin(client, POST_URL)) return false;
 
   http.addHeader("Content-Type", "application/octet-stream");
-  http.addHeader("Api-Key", API_KEY);
+  http.addHeader("X-Api-Key", API_KEY);
   http.addHeader("X-Sensor", SENSOR);
   http.addHeader("X-Scan-Id", String(scanId, HEX));
   http.addHeader("X-Chunk", String(chunk));
