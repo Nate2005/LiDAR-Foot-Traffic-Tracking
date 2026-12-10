@@ -27,10 +27,11 @@ Changes made through the API stay in your local database. A correction everyone 
 
 | File | Contents |
 |---|---|
-| `campus_graph_connected.geojson` | Path nodes and lines |
+| `smaller_walkways.geojson` | Small set of walkway lines (MVP default; intersections come from line ends) |
+| `campus_graph_connected.geojson` | Full path graph: nodes and lines (load with `--graph seed/campus_graph_connected.geojson`) |
 | `unr_buildings.json` | Building list: names, codes and outlines |
 
-Both are loaded by `scripts/import_campus.py`.
+The default graph and the building list are loaded by `scripts/import_campus.py`.
 
 ## Loading a different graph or building list
 
