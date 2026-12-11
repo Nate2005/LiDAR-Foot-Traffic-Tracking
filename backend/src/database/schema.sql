@@ -84,14 +84,15 @@ CREATE TABLE readings (
     time TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- People counted by a sensor at a moment in time. Uploaded through the API.
+-- Traffic level a sensor reported at a moment in time. Uploaded through the API.
+-- level is 1.0 (low), 2.0 (moderate) or 3.0 (high).
 -- timestamp is UTC text, always 'YYYY-MM-DDTHH:MM:SS.ffffffZ' so that text
 -- comparison orders it correctly.
 CREATE TABLE TrafficReading (
     reading_id INTEGER PRIMARY KEY,
     sensor_id INTEGER NOT NULL,
     timestamp TIMESTAMP NOT NULL,
-    people_count REAL NOT NULL CHECK (people_count >= 0),
+    level REAL NOT NULL CHECK (level IN (1.0, 2.0, 3.0)),
     FOREIGN KEY (sensor_id) REFERENCES SensorNode(sensor_id) ON DELETE CASCADE
 );
 

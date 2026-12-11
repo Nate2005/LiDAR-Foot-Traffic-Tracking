@@ -26,7 +26,7 @@ TABLES = {
                           ('event_name', 'intersection_id', 'start_time', 'end_time',
                            'average_density', 'peak_density', 'peak_event_duration')),
     # Readings have no name column; look them up by reading_id
-    'TrafficReading': Table(None, 'reading_id', ('sensor_id', 'timestamp', 'people_count')),
+    'TrafficReading': Table(None, 'reading_id', ('sensor_id', 'timestamp', 'level')),
 }
 
 # Where a sensor can be attached, for the traffic reading queries
@@ -325,15 +325,15 @@ class CampusDB:
 
         Args:
             sensor_id: ID of the sensor that took the readings.
-            readings: Iterable of (timestamp, people_count) pairs.
+            readings: Iterable of (timestamp, level) pairs; level is 1.0, 2.0 or 3.0.
         """
         ids = []
         with self.transaction():
-            for timestamp, people_count in readings:
+            for timestamp, level in readings:
                 cursor = self.conn.execute(
-                    "INSERT INTO TrafficReading (sensor_id, timestamp, people_count) "
+                    "INSERT INTO TrafficReading (sensor_id, timestamp, level) "
                     "VALUES (?, ?, ?)",
-                    (sensor_id, timestamp, people_count),
+                    (sensor_id, timestamp, level),
                 )
                 ids.append(cursor.lastrowid)
         return ids
@@ -403,7 +403,7 @@ class CampusDB:
         """Return the newest reading of each sensor attached to a pathway or an
         intersection, ignoring readings older than `since`.
 
-        Each dict has sensor_id, location_id, timestamp and people_count; the
+        Each dict has sensor_id, location_id, timestamp and level; the
         last two are None for a sensor with no reading since `since`.
 
         Args:
@@ -420,7 +420,7 @@ class CampusDB:
             params.append(location_id)
         rows = self.conn.execute(
             f"SELECT s.sensor_id, s.{location} AS location_id, "
-            "       r.timestamp, r.people_count "
+            "       r.timestamp, r.level "
             "FROM SensorNode s "
             "LEFT JOIN TrafficReading r ON r.reading_id = ("
             "    SELECT reading_id FROM TrafficReading "

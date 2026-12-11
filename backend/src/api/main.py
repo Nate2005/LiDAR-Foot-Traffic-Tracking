@@ -287,7 +287,7 @@ def create_app(db_path=DEFAULT_DB_PATH, clock=utc_now, traffic_settings=TrafficS
         db_path: SQLite file to serve. Inject a temp database in tests.
         clock: Returns the current time as an aware datetime; used for upload
             defaults and traffic status. Inject a fixed clock in tests.
-        traffic_settings: Thresholds for the traffic status endpoints.
+        traffic_settings: Settings for the traffic status endpoints (reading max age).
     """
     app = FastAPI(title="UNR Walking Map API")
     app.state.db_path = db_path
