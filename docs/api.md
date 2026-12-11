@@ -113,14 +113,14 @@ A sensor watches exactly one pathway (walkway) or one intersection (node):
 
 ## Traffic readings
 
-A reading is how many people a sensor counted at a moment in time:
+A reading is the traffic level a sensor reported at a moment in time:
 
 ```json
-{"reading_id": 12, "sensor_id": 1, "timestamp": "2026-12-08T19:25:32.631588Z", "people_count": 7.0}
+{"reading_id": 12, "sensor_id": 1, "timestamp": "2026-12-08T19:25:32.631588Z", "level": 2.0}
 ```
 
 - Times are UTC, ISO 8601. A time sent without a timezone is taken as UTC; one with an offset (`-08:00`) is converted.
-- `people_count` must be `>= 0`; it may be fractional if a device averages.
+- `level` must be `1.0` (low), `2.0` (moderate) or `3.0` (high); `1`, `2` and `3` are accepted too. Anything else is a `422`.
 
 | Method | Path | Does | Errors |
 |---|---|---|---|
@@ -130,7 +130,7 @@ A reading is how many people a sensor counted at a moment in time:
 | `GET` | `/intersections/{id}/readings` | Readings from every sensor currently at the intersection | `404`, `422` |
 | `DELETE` | `/sensors/{id}/readings` | Delete a sensor's readings in `[start, end)`; **all of them** if neither is given. Returns `{"deleted": n}` | `404`, `422` |
 | `GET` | `/readings/{id}` | Get one reading | `404` |
-| `PATCH` | `/readings/{id}` | Correct `timestamp` and/or `people_count`; `null` leaves a field as it is | `404`, `422` |
+| `PATCH` | `/readings/{id}` | Correct `timestamp` and/or `level`; `null` leaves a field as it is | `404`, `422` |
 | `DELETE` | `/readings/{id}` | Delete one reading | `404` |
 
 The three download endpoints take:
@@ -138,19 +138,19 @@ The three download endpoints take:
 - `start`, `end`: only readings in `[start, end)`. `422` if `start` is not before `end`.
 - `order`: `asc` (default) or `desc`. `?order=desc&limit=1` gives the latest reading.
 - `limit`: at most this many rows (default 1000, max 100,000).
-- `format`: `json` (default) or `csv`, which downloads a file with columns `reading_id,sensor_id,timestamp,people_count`.
+- `format`: `json` (default) or `csv`, which downloads a file with columns `reading_id,sensor_id,timestamp,level`.
 
 ## Traffic status (for polling)
 
 The current traffic level of a pathway or intersection, worked out from its sensors' newest readings:
 
 ```json
-{"pathway_id": 4, "level": "moderate", "people_count": 7.0, "sensors": 2, "reporting_sensors": 1, "updated_at": "2026-12-08T19:25:32.631588Z"}
+{"pathway_id": 4, "level": "moderate", "level_value": 2.0, "sensors": 2, "reporting_sensors": 1, "updated_at": "2026-12-08T19:25:32.631588Z"}
 ```
 
 - Only readings from the last `max_age_s` seconds count (query parameter, default 300). A location with no sensor reporting in that time is `unknown`.
-- `people_count` is the highest current count among the location's sensors (sensors on one walkway mostly see the same people, so they are not added).
-- `level`: `low` below 5 people, `moderate` from 5, `high` from 15. The thresholds and default `max_age_s` are set by `TrafficSettings` in `backend/src/api/traffic.py`, passed to `create_app`.
+- `level_value` is the highest current level among the location's sensors (`null` if none report); `level` is its name: `1.0` → `low`, `2.0` → `moderate`, `3.0` → `high`.
+- The default `max_age_s` is set by `TrafficSettings` in `backend/src/api/traffic.py`, passed to `create_app`.
 - Responses carry `Cache-Control: no-store`.
 
 | Method | Path | Does | Errors |
@@ -169,7 +169,7 @@ curl -X POST http://127.0.0.1:8000/sensors -H 'Content-Type: application/json' \
   -d '{"sensor_name": "quad-north-1", "pathway_id": 1}'
 
 curl -X POST http://127.0.0.1:8000/sensors/1/readings -H 'Content-Type: application/json' \
-  -d '[{"timestamp": "2026-12-08T19:00:00Z", "people_count": 3}, {"people_count": 7}]'
+  -d '[{"timestamp": "2026-12-08T19:00:00Z", "level": 1.0}, {"level": 2.0}]'
 
 curl 'http://127.0.0.1:8000/sensors/1/readings?start=2026-12-08T00:00:00Z&format=csv' -o readings.csv
 
