@@ -6,7 +6,7 @@
  * tested on its own.
  */
 import { computed, ref, watch } from 'vue'
-import { buildings } from '../data/buildings'
+import { useCampusData } from './useCampusData'
 import type { Building, RouteRequest, TravelMode } from '../types/route'
 
 /** localStorage key for recent destinations. */
@@ -16,6 +16,15 @@ export const MAX_RECENT = 5
 export const CURRENT_LOCATION = 'Current location'
 /** Special entry shown in the From list. Its fromId is null, meaning "use my location". */
 export const CURRENT_LOCATION_OPTION: Building = { id: '__current__', name: CURRENT_LOCATION }
+
+/** True when the lowercase query is in the building's name, code or other name. */
+function matches(b: Building, query: string): boolean {
+  return (
+    b.name.toLowerCase().includes(query) ||
+    (b.code?.toLowerCase().includes(query) ?? false) ||
+    (b.altName?.toLowerCase().includes(query) ?? false)
+  )
+}
 
 export type SearchField = 'from' | 'to'
 export type RouteOptions = { mode: TravelMode; ada: boolean }
@@ -28,6 +37,8 @@ export function useRouteSearch(
   onRoute: (request: RouteRequest) => void,
   onOptions?: (options: RouteOptions) => void,
 ) {
+  // Buildings come from the API once loaded, otherwise from the static list.
+  const { buildings } = useCampusData()
   const fromText = ref('')
   const toText = ref('')
   /** The chosen start building. null means current location. */
@@ -49,13 +60,13 @@ export function useRouteSearch(
       const query = fromText.value.trim().toLowerCase()
       // Show everything when the box is untouched or still says "Current location".
       if (!query || fromText.value === CURRENT_LOCATION) {
-        return [CURRENT_LOCATION_OPTION, ...buildings]
+        return [CURRENT_LOCATION_OPTION, ...buildings.value]
       }
-      return buildings.filter((b) => b.name.toLowerCase().includes(query))
+      return buildings.value.filter((b) => matches(b, query))
     }
     const query = toText.value.trim().toLowerCase()
     if (!query) return recentSearches.value
-    return buildings.filter((b) => b.name.toLowerCase().includes(query))
+    return buildings.value.filter((b) => matches(b, query))
   })
 
   /** Resets the From box to "Current location". */
@@ -70,7 +81,7 @@ export function useRouteSearch(
       const raw = localStorage.getItem(STORAGE_KEY)
       const ids: string[] = raw ? JSON.parse(raw) : []
       recentSearches.value = ids
-        .map((id) => buildings.find((b) => b.id === id))
+        .map((id) => buildings.value.find((b) => b.id === id))
         .filter((b): b is Building => Boolean(b))
         .slice(0, MAX_RECENT)
     } catch {
@@ -159,6 +170,9 @@ export function useRouteSearch(
     onOptions?.({ mode: mode.value, ada: ada.value })
     submitRoute()
   })
+
+  // The building list can be replaced when the API data arrives, so re-resolve recents.
+  watch(buildings, loadRecentSearches)
 
   /** Runs on mount: sets the From default and loads recent searches. */
   function init() {

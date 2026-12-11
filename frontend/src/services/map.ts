@@ -12,7 +12,9 @@ import type { StyleSpecification, GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 import type { NodeId, RouteResult } from './router'
-import { loadNetworks, findRoute } from './routing'
+import { loadNetworks, findRoute, type RoutingNetworks } from './routing'
+import { loadRouter } from './router'
+import type { NodeRecord, CampusGraphData } from './campusApi'
 import type { TravelMode } from '../types/route'
 
 /** Route line color for each mode. ADA takes priority over the mode color. */
@@ -26,17 +28,6 @@ function routeColor(mode: TravelMode, ada: boolean): string {
   return ada ? ROUTE_COLORS.ada : ROUTE_COLORS[mode]
 }
 
-/** A node from nodes.json. Building fields are present only on entrance nodes. */
-interface NodeRecord {
-  id: NodeId
-  lat: number
-  lon: number
-  type: string
-  building?: string
-  building_code?: string
-  entrance_number?: number
-}
-
 /** The object returned by createMap(). The page uses it to control the map. */
 export interface CampusMap {
   /** The underlying MapLibre instance. Call map.remove() when the page unmounts. */
@@ -47,6 +38,8 @@ export interface CampusMap {
   setOptions(mode: TravelMode, ada: boolean): void
   /** Clear the start and end points and the route. */
   clear(): void
+  /** Shows a short message in the status box (for example "No route found"). */
+  showMessage(text: string): void
 }
 
 /** A map click farther than this from any node is ignored (meters). */
@@ -110,13 +103,25 @@ function toFeature(route: RouteResult | null) {
  */
 export async function createMap(
   container: string | HTMLElement,
-  style: StyleSpecification
+  style: StyleSpecification,
+  data?: CampusGraphData | null
 ): Promise<CampusMap> {
-  // Load the routing networks and node list together.
-  const [networks, nodes] = await Promise.all([
-    loadNetworks(),
-    fetch('/nodes.json').then(r => r.json()).then(j => j.nodes as NodeRecord[]),
-  ])
+  // Use the graph loaded from the API when given. Otherwise load the
+  // routing files from the static folder, as before.
+  let networks: RoutingNetworks
+  let nodes: NodeRecord[]
+  if (data) {
+    networks = {
+      walking: loadRouter(data.walkways),
+      bike: data.bikeways ? loadRouter(data.bikeways) : null,
+    }
+    nodes = data.nodes
+  } else {
+    ;[networks, nodes] = await Promise.all([
+      loadNetworks(),
+      fetch('/nodes.json').then(r => r.json()).then(j => j.nodes as NodeRecord[]),
+    ])
+  }
   const nodeById = new Map(nodes.map(n => [n.id, n]))
 
   // Register the PMTiles protocol so the basemap can read unr.pmtiles.
@@ -246,7 +251,10 @@ export async function createMap(
     map.setPaintProperty('campus-route', 'line-color', routeColor(mode, ada))
 
     if (!route) {
-      hideStatus()
+      // With API data, say so, so a missing route isn't mistaken for a bug.
+      // (ADA routes need segments marked accessible; bike routes need riders allowed.)
+      if (data) setStatus([`No ${describeMode().toLowerCase()} route found between these places`])
+      else hideStatus()
       return
     }
 
@@ -268,6 +276,11 @@ export async function createMap(
     mode = nextMode
     ada = nextAda
     draw()
+  }
+
+  /** Shows a message in the status box. A route draw or Clear removes it. */
+  function showMessage(text: string) {
+    setStatus([text])
   }
 
   /** Sets the endpoints from node IDs (used by the search panel). */
@@ -306,7 +319,7 @@ export async function createMap(
     // Blue walkway lines (drawn beneath the nodes).
     map.addSource('campus-graph-edges', {
       type: 'geojson',
-      data: '/campus_graph_edges.geojson'
+      data: data ? data.walkways : '/campus_graph_edges.geojson'
     })
     map.addLayer({
       id: 'campus-graph-edges',
@@ -318,7 +331,7 @@ export async function createMap(
     // Black node dots.
     map.addSource('campus-graph', {
       type: 'geojson',
-      data: '/campus_graph_connected.geojson'
+      data: data ? data.nodesGeoJSON : '/campus_graph_connected.geojson'
     })
     map.addLayer({
       id: 'campus-graph-nodes',
@@ -369,5 +382,5 @@ export async function createMap(
 
   map.addControl(new maplibregl.NavigationControl(), 'top-right')
 
-  return { map, showRoute, setOptions, clear }
+  return { map, showRoute, setOptions, clear, showMessage }
 }

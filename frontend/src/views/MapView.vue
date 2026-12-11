@@ -7,6 +7,8 @@ import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import rawStyle from '../styles/style-unr'
 
 import { createMap, type CampusMap } from '../services/map'
+import { useCampusData } from '../composables/useCampusData'
+import { closestNode } from '../services/campusApi'
 import type { RouteRequest, TravelMode } from '../types/route'
 
 import SearchPanel from '../components/SearchPanel.vue'
@@ -19,15 +21,65 @@ const mapEl = ref<HTMLDivElement | null>(null)
  */
 const campus = shallowRef<CampusMap | null>(null)
 
+const campusData = useCampusData()
+
+/** A GPS fix farther than this from every path node is treated as "not on campus" (meters). */
+const MAX_LOCATION_METERS = 250
+
+/** Turns a building id into a graph node id. Without API data the id is used as is. */
+function nodeIdFor(buildingId: string): string | null {
+  if (!campusData.data.value) return buildingId
+  return campusData.nodeForBuilding(buildingId)
+}
+
 /** Handles a route request from the search panel. */
 function onRoute(request: RouteRequest) {
   if (!campus.value) return
+  const toNode = nodeIdFor(request.toId)
+  if (!toNode) {
+    campus.value.showMessage('That building has no path nearby yet')
+    return
+  }
+
   if (request.fromId === null) {
-    // "Current location" isn't wired up yet
+    routeFromCurrentLocation(toNode, request)
+    return
+  }
+
+  const fromNode = nodeIdFor(request.fromId)
+  if (!fromNode) {
+    campus.value.showMessage('That building has no path nearby yet')
+    return
+  }
+  campus.value.showRoute(fromNode, toNode, request.mode, request.ada)
+}
+
+/** Uses the device location as the start. Needs API data to find the nearest path node. */
+function routeFromCurrentLocation(toNode: string, request: RouteRequest) {
+  const data = campusData.data.value
+  if (!data) {
+    // "Current location" isn't available without the graph data
     console.warn('Current location routing not implemented')
     return
   }
-  campus.value.showRoute(request.fromId, request.toId, request.mode, request.ada)
+  const map = campus.value
+  if (!map) return
+  if (!('geolocation' in navigator)) {
+    map.showMessage('Pick a starting building. This browser cannot share your location')
+    return
+  }
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const hit = closestNode(data.nodes, pos.coords.longitude, pos.coords.latitude)
+      if (!hit || hit.distance > MAX_LOCATION_METERS) {
+        map.showMessage('You do not seem to be on campus. Pick a starting building')
+        return
+      }
+      map.showRoute(hit.node.id, toNode, request.mode, request.ada)
+    },
+    () => map.showMessage('Could not get your location. Pick a starting building'),
+    { enableHighAccuracy: true, timeout: 10000 },
+  )
 }
 
 /** Handles a mode or ADA change from the search panel. */
@@ -44,7 +96,10 @@ onMounted(async () => {
   try {
     // structuredClone so each mount gets its own copy of the style object,
     // since createMap adds to it.
-    campus.value = await createMap(mapEl.value, structuredClone(rawStyle))
+    // Load the buildings and path graph from the API first. If that fails, the
+    // map falls back to the static files and the search to the static list.
+    const data = await campusData.load()
+    campus.value = await createMap(mapEl.value, structuredClone(rawStyle), data)
   } catch (err) {
     console.error('createMap failed:', err)
   }
