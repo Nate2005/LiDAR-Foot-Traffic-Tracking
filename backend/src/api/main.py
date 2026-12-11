@@ -17,8 +17,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from database import CampusDB, DEFAULT_DB_PATH, TABLES, line_length_m
 
-from .traffic import TrafficSettings, register_traffic_routes, utc_now
-
 
 # --- GeoJSON geometry models (RFC 7946, positions are [longitude, latitude]) ---
 
@@ -280,19 +278,22 @@ def get_db(request: Request):
         db.close()
 
 
-def create_app(db_path=DEFAULT_DB_PATH, clock=utc_now, traffic_settings=TrafficSettings()):
+def create_app(db_path=DEFAULT_DB_PATH):
     """Build the FastAPI app.
 
     Args:
         db_path: SQLite file to serve. Inject a temp database in tests.
         clock: Returns the current time as an aware datetime; used for upload
             defaults and traffic status. Inject a fixed clock in tests.
-        traffic_settings: Thresholds for the traffic status endpoints.
+        traffic_settings: Settings for the traffic status endpoints (reading max age).
     """
     app = FastAPI(title="UNR Walking Map API")
     app.state.db_path = db_path
-    app.state.clock = clock
-    app.state.traffic_settings = traffic_settings
+
+    @app.get('/health', tags=['health'])
+    def health():
+        """Liveness check used by the Pi monitor. Does not touch the database."""
+        return {"status": "ok"}
 
     # --- Buildings ---
 
@@ -300,7 +301,7 @@ def create_app(db_path=DEFAULT_DB_PATH, clock=utc_now, traffic_settings=TrafficS
     def list_buildings(
         q: Optional[str] = Query(
             default=None,
-            description="Search text matched against both names and building code, "
+            description="Search text matched against full name and building code, "
                         "ignoring case, e.g. 'sem' or 'davidson'. Omit to list all."),
         db: CampusDB = Depends(get_db),
     ):
@@ -413,8 +414,6 @@ def create_app(db_path=DEFAULT_DB_PATH, clock=utc_now, traffic_settings=TrafficS
         if not db.unlink_pathway_intersection(pathway_id, intersection_id):
             raise HTTPException(status_code=404, detail="Link not found")
         return Response(status_code=204)
-
-    register_traffic_routes(app, get_db)
 
     return app
 

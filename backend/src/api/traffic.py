@@ -1,9 +1,9 @@
 """Sensor, traffic reading and traffic status endpoints.
 
 A sensor is attached to exactly one pathway (walkway) or one intersection
-(node). Each reading is the number of people a sensor counted at a moment in
-time. The status endpoints turn the newest readings into a traffic level the
-frontend can poll, e.g. every 30 seconds:
+(node). Each reading is the traffic level a sensor reported at a moment in
+time: 1.0 (low), 2.0 (moderate) or 3.0 (high). The status endpoints turn the
+newest readings into a traffic level the frontend can poll, e.g. every 30 seconds:
 
     GET /traffic/pathways          one request for every pathway with sensors
     GET /traffic/pathways/{id}     one pathway
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal, NamedTuple, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from database import CampusDB
 
@@ -31,12 +31,12 @@ class TrafficSettings(NamedTuple):
 
     max_age_s: readings older than this many seconds are ignored, so a sensor
         that stops reporting turns the level back to 'unknown'.
-    moderate_from: people count at or above which traffic is 'moderate'.
-    high_from: people count at or above which traffic is 'high'.
     """
     max_age_s: int = 300
-    moderate_from: float = 5
-    high_from: float = 15
+
+
+# The values a sensor reports, and the level each one means
+LEVEL_NAMES = {1.0: 'low', 2.0: 'moderate', 3.0: 'high'}
 
 
 def utc_now():
@@ -68,47 +68,38 @@ def from_db_time(text):
 
 # --- Traffic level calculation ---
 
-def traffic_level(people_count, settings):
-    """Map a people count (None when nothing is reporting) to a traffic level."""
-    if people_count is None:
-        return 'unknown'
-    if people_count >= settings.high_from:
-        return 'high'
-    if people_count >= settings.moderate_from:
-        return 'moderate'
-    return 'low'
+def traffic_level(level_value):
+    """Map a reported level (None when nothing is reporting) to its name."""
+    return 'unknown' if level_value is None else LEVEL_NAMES[level_value]
 
 
-def summarize(rows, settings):
+def summarize(rows):
     """Turn CampusDB.latest_readings rows into one status dict per location.
 
     Sensors on the same walkway mostly see the same people, so the location's
-    count is the highest current count among its sensors rather than the sum.
+    level is the highest current level among its sensors.
 
     Returns a dict keyed by location_id.
     """
     statuses = {}
     for row in rows:
-        status = statuses.setdefault(row['location_id'], {
-            'level': 'unknown', 'people_count': None, 'sensors': 0,
-            'reporting_sensors': 0, 'updated_at': None,
-        })
+        status = statuses.setdefault(row['location_id'], empty_status())
         status['sensors'] += 1
         if row['timestamp'] is None:
             continue
         status['reporting_sensors'] += 1
-        if status['people_count'] is None or row['people_count'] > status['people_count']:
-            status['people_count'] = row['people_count']
+        if status['level_value'] is None or row['level'] > status['level_value']:
+            status['level_value'] = row['level']
         reading_time = from_db_time(row['timestamp'])
         if status['updated_at'] is None or reading_time > status['updated_at']:
             status['updated_at'] = reading_time
     for status in statuses.values():
-        status['level'] = traffic_level(status['people_count'], settings)
+        status['level'] = traffic_level(status['level_value'])
     return statuses
 
 
 def empty_status():
-    return {'level': 'unknown', 'people_count': None, 'sensors': 0,
+    return {'level': 'unknown', 'level_value': None, 'sensors': 0,
             'reporting_sensors': 0, 'updated_at': None}
 
 
@@ -119,7 +110,13 @@ SENSOR_STATUS_DOC = "Free-text device status, e.g. 'online', 'offline', 'mainten
 SENSOR_PATHWAY_DOC = "Pathway the sensor watches (set this or intersection_id, not both)"
 SENSOR_INTERSECTION_DOC = "Intersection the sensor watches (set this or pathway_id, not both)"
 TIMESTAMP_DOC = "When the reading was taken (UTC; ISO 8601). Defaults to the time of upload"
-COUNT_DOC = "People counted by the sensor; may be fractional if the device averages"
+READING_LEVEL_DOC = "Traffic level the sensor reported: 1.0 (low), 2.0 (moderate) or 3.0 (high)"
+
+
+def _check_level(value):
+    if value is not None and value not in LEVEL_NAMES:
+        raise ValueError("level must be 1.0 (low), 2.0 (moderate) or 3.0 (high)")
+    return None if value is None else float(value)
 
 
 class SensorIn(BaseModel):
@@ -160,19 +157,23 @@ class SensorOut(BaseModel):
 
 class ReadingIn(BaseModel):
     timestamp: Optional[datetime] = Field(default=None, description=TIMESTAMP_DOC)
-    people_count: float = Field(ge=0, description=COUNT_DOC)
+    level: float = Field(description=READING_LEVEL_DOC)
+
+    _valid_level = field_validator('level')(_check_level)
 
 
 class ReadingPatch(BaseModel):
     timestamp: Optional[datetime] = Field(default=None, description=TIMESTAMP_DOC)
-    people_count: Optional[float] = Field(default=None, ge=0, description=COUNT_DOC)
+    level: Optional[float] = Field(default=None, description=READING_LEVEL_DOC)
+
+    _valid_level = field_validator('level')(_check_level)
 
 
 class ReadingOut(BaseModel):
     reading_id: int
     sensor_id: int
     timestamp: datetime = Field(description="When the reading was taken (UTC)")
-    people_count: float = Field(description=COUNT_DOC)
+    level: float = Field(description=READING_LEVEL_DOC)
 
 
 class DeletedCount(BaseModel):
@@ -185,8 +186,9 @@ LEVEL_DOC = ("'unknown' when no sensor has reported within max_age_s, "
 
 class TrafficStatus(BaseModel):
     level: TrafficLevel = Field(description=LEVEL_DOC)
-    people_count: Optional[float] = Field(
-        default=None, description="Highest current count among the sensors; null if none report")
+    level_value: Optional[float] = Field(
+        default=None, description="Highest current reported level (1.0, 2.0 or 3.0) among "
+                                  "the sensors; null if none report")
     sensors: int = Field(description="Sensors attached here")
     reporting_sensors: int = Field(description="Sensors with a reading within max_age_s")
     updated_at: Optional[datetime] = Field(default=None, description="Newest reading used")
@@ -261,10 +263,9 @@ def _readings_response(rows, fmt, filename):
         return [_reading_out(row) for row in rows]
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(['reading_id', 'sensor_id', 'timestamp', 'people_count'])
+    writer.writerow(['reading_id', 'sensor_id', 'timestamp', 'level'])
     for row in rows:
-        writer.writerow([row['reading_id'], row['sensor_id'], row['timestamp'],
-                         row['people_count']])
+        writer.writerow([row['reading_id'], row['sensor_id'], row['timestamp'], row['level']])
     return Response(content=buffer.getvalue(), media_type='text/csv', headers={
         'Content-Disposition': f'attachment; filename="{filename}.csv"'})
 
@@ -387,7 +388,7 @@ def register_traffic_routes(app: FastAPI, get_db: Callable):
                                 detail=f"send between 1 and {MAX_UPLOAD} readings")
         now = app.state.clock()
         ids = db.add_readings(sensor_id, [
-            (to_db_time(reading.timestamp or now), reading.people_count)
+            (to_db_time(reading.timestamp or now), reading.level)
             for reading in readings
         ])
         return [_reading_out(db.get_by_id('TrafficReading', reading_id)) for reading_id in ids]
@@ -433,7 +434,7 @@ def register_traffic_routes(app: FastAPI, get_db: Callable):
     @app.patch('/readings/{reading_id}', response_model=ReadingOut, tags=['readings'])
     def update_reading(reading_id: int, changes: ReadingPatch,
                        db: CampusDB = Depends(get_db)):
-        """Correct a reading's time or count; null fields are left as they are."""
+        """Correct a reading's time or level; null fields are left as they are."""
         _get_reading(db, reading_id)
         values = {key: value for key, value in changes.model_dump(exclude_unset=True).items()
                   if value is not None}
@@ -455,8 +456,7 @@ def register_traffic_routes(app: FastAPI, get_db: Callable):
     def pathway_traffic(since: str = Depends(max_age), db: CampusDB = Depends(get_db)):
         """Traffic on every pathway that has a sensor. Pathways left out have no
         sensors; treat them as 'unknown'."""
-        statuses = summarize(db.latest_readings('pathway_id', since),
-                             app.state.traffic_settings)
+        statuses = summarize(db.latest_readings('pathway_id', since))
         return [{'pathway_id': key, **status} for key, status in statuses.items()]
 
     @app.get('/traffic/pathways/{pathway_id}', response_model=PathwayTraffic,
@@ -464,8 +464,7 @@ def register_traffic_routes(app: FastAPI, get_db: Callable):
     def one_pathway_traffic(pathway_id: int, since: str = Depends(max_age),
                             db: CampusDB = Depends(get_db)):
         _require(db, 'PathwaySegment', 'Pathway', pathway_id)
-        statuses = summarize(db.latest_readings('pathway_id', since, pathway_id),
-                             app.state.traffic_settings)
+        statuses = summarize(db.latest_readings('pathway_id', since, pathway_id))
         return {'pathway_id': pathway_id, **statuses.get(pathway_id, empty_status())}
 
     @app.get('/traffic/intersections', response_model=list[IntersectionTraffic],
@@ -473,8 +472,7 @@ def register_traffic_routes(app: FastAPI, get_db: Callable):
     def intersection_traffic(since: str = Depends(max_age), db: CampusDB = Depends(get_db)):
         """Traffic at every intersection that has a sensor. Intersections left
         out have no sensors; treat them as 'unknown'."""
-        statuses = summarize(db.latest_readings('intersection_id', since),
-                             app.state.traffic_settings)
+        statuses = summarize(db.latest_readings('intersection_id', since))
         return [{'intersection_id': key, **status} for key, status in statuses.items()]
 
     @app.get('/traffic/intersections/{intersection_id}', response_model=IntersectionTraffic,
@@ -482,7 +480,6 @@ def register_traffic_routes(app: FastAPI, get_db: Callable):
     def one_intersection_traffic(intersection_id: int, since: str = Depends(max_age),
                                  db: CampusDB = Depends(get_db)):
         _require(db, 'Intersection', 'Intersection', intersection_id)
-        statuses = summarize(db.latest_readings('intersection_id', since, intersection_id),
-                             app.state.traffic_settings)
+        statuses = summarize(db.latest_readings('intersection_id', since, intersection_id))
         return {'intersection_id': intersection_id,
                 **statuses.get(intersection_id, empty_status())}

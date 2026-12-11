@@ -12,10 +12,17 @@ Table = namedtuple('Table', ['name_column', 'id_column', 'columns'])
 # Table and column names are interpolated into SQL, so only these are accepted
 TABLES = {
     'Building': Table('building_name', 'building_id',
+<<<<<<< HEAD
+                      ('building_name', 'building_code', 'outline')),
+    'PathwaySegment': Table('pathway_name', 'pathway_id',
+                            ('pathway_name', 'boundary', 'allow_riders', 'allow_vehicles',
+                             'ada_accessible')),
+=======
                       ('building_name', 'alt_name', 'building_code', 'outline')),
     'PathwaySegment': Table('pathway_name', 'pathway_id',
                             ('pathway_name', 'boundary', 'length_m', 'allow_riders',
                              'allow_vehicles', 'ada_accessible')),
+>>>>>>> origin/main
     'Intersection': Table('intersection_name', 'intersection_id',
                           ('intersection_name', 'name', 'boundary')),
     'SensorNode': Table('sensor_name', 'sensor_id',
@@ -26,7 +33,7 @@ TABLES = {
                           ('event_name', 'intersection_id', 'start_time', 'end_time',
                            'average_density', 'peak_density', 'peak_event_duration')),
     # Readings have no name column; look them up by reading_id
-    'TrafficReading': Table(None, 'reading_id', ('sensor_id', 'timestamp', 'people_count')),
+    'TrafficReading': Table(None, 'reading_id', ('sensor_id', 'timestamp', 'level')),
 }
 
 # Where a sensor can be attached, for the traffic reading queries
@@ -325,15 +332,15 @@ class CampusDB:
 
         Args:
             sensor_id: ID of the sensor that took the readings.
-            readings: Iterable of (timestamp, people_count) pairs.
+            readings: Iterable of (timestamp, level) pairs; level is 1.0, 2.0 or 3.0.
         """
         ids = []
         with self.transaction():
-            for timestamp, people_count in readings:
+            for timestamp, level in readings:
                 cursor = self.conn.execute(
-                    "INSERT INTO TrafficReading (sensor_id, timestamp, people_count) "
+                    "INSERT INTO TrafficReading (sensor_id, timestamp, level) "
                     "VALUES (?, ?, ?)",
-                    (sensor_id, timestamp, people_count),
+                    (sensor_id, timestamp, level),
                 )
                 ids.append(cursor.lastrowid)
         return ids
@@ -403,7 +410,7 @@ class CampusDB:
         """Return the newest reading of each sensor attached to a pathway or an
         intersection, ignoring readings older than `since`.
 
-        Each dict has sensor_id, location_id, timestamp and people_count; the
+        Each dict has sensor_id, location_id, timestamp and level; the
         last two are None for a sensor with no reading since `since`.
 
         Args:
@@ -420,7 +427,7 @@ class CampusDB:
             params.append(location_id)
         rows = self.conn.execute(
             f"SELECT s.sensor_id, s.{location} AS location_id, "
-            "       r.timestamp, r.people_count "
+            "       r.timestamp, r.level "
             "FROM SensorNode s "
             "LEFT JOIN TrafficReading r ON r.reading_id = ("
             "    SELECT reading_id FROM TrafficReading "
@@ -432,10 +439,17 @@ class CampusDB:
         return [dict(row) for row in rows]
 
     def search_buildings(self, text):
+<<<<<<< HEAD
+        """Return buildings whose full name or building code contains `text`,
+        ignoring case, best matches first.
+
+        Ranking: exact code match, then name or code starting with `text`,
+=======
         """Return buildings whose name, alternate name or building code contains
         `text`, ignoring case, best matches first.
 
         Ranking: exact code match, then a name or code starting with `text`,
+>>>>>>> origin/main
         then any other match; ties are broken by building_id.
 
         Args:
@@ -447,11 +461,17 @@ class CampusDB:
         rows = self.conn.execute(
             "SELECT * FROM Building "
             "WHERE building_name LIKE :contains ESCAPE '\\' "
+<<<<<<< HEAD
+            "   OR building_code LIKE :contains ESCAPE '\\' "
+            "ORDER BY building_code = :text COLLATE NOCASE DESC, "
+            "         (building_name LIKE :prefix ESCAPE '\\' "
+=======
             "   OR alt_name LIKE :contains ESCAPE '\\' "
             "   OR building_code LIKE :contains ESCAPE '\\' "
             "ORDER BY building_code = :text COLLATE NOCASE DESC, "
             "         (building_name LIKE :prefix ESCAPE '\\' "
             "          OR COALESCE(alt_name, '') LIKE :prefix ESCAPE '\\' "
+>>>>>>> origin/main
             "          OR building_code LIKE :prefix ESCAPE '\\') DESC, "
             "         building_id",
             {'text': text, 'contains': contains, 'prefix': prefix},
