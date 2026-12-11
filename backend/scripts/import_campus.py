@@ -82,9 +82,9 @@ def _load(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    # MVP: default to the small walkway set. The full graph is still in seed/:
-    # pass --graph seed/campus_graph_connected.geojson to use it.
-    parser.add_argument('--graph', default=os.path.join(SEED_DIR, 'smaller_walkways.geojson'),
+    # Default to the full graph. The small MVP set is still in seed/:
+    # pass --graph seed/smaller_walkways.geojson to use it.
+    parser.add_argument('--graph', default=os.path.join(SEED_DIR, 'campus_graph_connected.geojson'),
                         help='path graph GeoJSON (default: the one in backend/seed/)')
     parser.add_argument('--buildings', default=os.path.join(SEED_DIR, 'unr_buildings.json'),
                         help='JSON from scrape_buildings.py (default: the one in backend/seed/)')
