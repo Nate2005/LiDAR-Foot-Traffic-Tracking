@@ -11,10 +11,7 @@
 CREATE TABLE Building (
     building_name VARCHAR(255) PRIMARY KEY,
     building_id SERIAL UNIQUE,
-<<<<<<< HEAD
-=======
     alt_name VARCHAR(255), -- second name the building is known by, for search
->>>>>>> origin/main
     building_code VARCHAR(255) NOT NULL UNIQUE,
     outline GEOMETRY
 );
@@ -23,10 +20,7 @@ CREATE TABLE PathwaySegment (
     pathway_name VARCHAR(255) PRIMARY KEY,
     pathway_id SERIAL UNIQUE,
     boundary GEOMETRY,
-<<<<<<< HEAD
-=======
     length_m REAL, -- metres, calculated when the row is written, not while routing
->>>>>>> origin/main
     allow_riders BOOLEAN,
     allow_vehicles BOOLEAN,
     ada_accessible BOOLEAN NOT NULL DEFAULT FALSE CHECK (ada_accessible IN (0, 1))
