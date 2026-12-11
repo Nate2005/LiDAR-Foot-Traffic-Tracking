@@ -1,75 +1,109 @@
 <template>
   <div class="filter-bar" role="group" aria-label="Route filters">
     <button
-      v-for="option in modes"
-      :key="option.value"
       type="button"
       class="pill"
-      :class="{ active: mode === option.value }"
-      :aria-pressed="mode === option.value"
-      @click="setMode(option.value)"
+      :class="{ active: isActive('walking') }"
+      :aria-pressed="isActive('walking')"
+      aria-label="Walking"
+      title="Walking"
+      @click="setMode('walking')"
     >
-      {{ option.label }}
+      <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+        <circle cx="13" cy="4.2" r="1.9" fill="currentColor" stroke="none" />
+        <path
+          d="M12.5 8.5 11.5 14M12.5 9.5l3 2.5M12.5 9.5 9.5 12M11.5 14l3 2.5.5 4.5M11.5 14 9.5 21"
+        />
+      </svg>
     </button>
     <button
       type="button"
       class="pill"
-      :class="{ active: ada }"
-      :aria-pressed="ada"
+      :class="{ active: isActive('bike') }"
+      :aria-pressed="isActive('bike')"
+      aria-label="Bike or scooter"
+      title="Bike / scooter"
+      @click="setMode('bike')"
+    >
+      <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+        <circle cx="5.5" cy="16.5" r="3.5" />
+        <circle cx="18.5" cy="16.5" r="3.5" />
+        <path d="M5.5 16.5 9 9h5.5l4 7.5M9 9 12 16.5M8 7h2.5M14.5 9l-1-2.5h2" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="pill"
+      :class="{ active: isActive('ada') }"
+      :aria-pressed="isActive('ada')"
+      aria-label="Accessible (ADA) routes"
+      title="Accessible (ADA) routes"
       @click="toggleAda"
     >
-      ADA
+      <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+        <circle cx="10" cy="4.2" r="1.9" fill="currentColor" stroke="none" />
+        <path d="M10 8v6.5h5.5l2.5 5M10 11.5h4.5" />
+        <path d="M6.5 11.5a5.2 5.2 0 1 0 7.8 6.4" />
+      </svg>
     </button>
   </div>
 </template>
 
 <script setup lang="ts">
+import { useRouteFilters } from '../composables/useRouteFilters'
 import type { TravelMode } from '../types/route'
 
 // Props map to the class diagram: activeMode and adaEnabled.
 const mode = defineModel<TravelMode>('mode', { default: 'walking' })
 const ada = defineModel<boolean>('ada', { default: false })
 
-const modes: { value: TravelMode; label: string }[] = [
-  { value: 'walking', label: 'Walking' },
-  { value: 'bike', label: 'Bike/Scooter' },
-]
-
-function setMode(next: TravelMode) {
-  mode.value = next
-}
-
-function toggleAda() {
-  ada.value = !ada.value
-}
+// Button logic (one filter pressed at a time) lives in the composable.
+const { isActive, setMode, toggleAda } = useRouteFilters(mode, ada)
 </script>
 
 <style scoped>
 .filter-bar {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
   padding-top: 8px;
 }
 
 .pill {
-  border: 1px solid #ccc;
-  background: white;
-  color: #222;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--unr-silver);
+  background: var(--unr-white);
+  color: var(--unr-blue);
   border-radius: 999px;
-  padding: 6px 14px;
-  font-size: 14px;
   cursor: pointer;
 }
 
+.pill:hover {
+  background: var(--unr-silver);
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .pill.active {
-  background: #239eed;
-  border-color: #239eed;
-  color: white;
+  background: var(--unr-blue);
+  border-color: var(--unr-blue);
+  color: var(--unr-white);
 }
 
 .pill:focus-visible {
-  outline: 2px solid #003366;
+  outline: 2px solid var(--unr-blue);
   outline-offset: 2px;
 }
 </style>
