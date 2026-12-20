@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOST = socket.gethostname()
-SERVICES = ['nginx', 'capstone', 'capstone-listener', 'cloudflared', 'tailscaled']
+SERVICES = ['nginx', 'capstone-database', 'capstone-listener', 'cloudflared', 'tailscaled']
 URLS = {
     'website (local)': 'http://127.0.0.1/',
     'api (local)': 'http://127.0.0.1/api/health',
