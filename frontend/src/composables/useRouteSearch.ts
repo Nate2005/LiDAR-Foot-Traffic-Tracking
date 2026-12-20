@@ -27,11 +27,11 @@ function matches(b: Building, query: string): boolean {
 }
 
 export type SearchField = 'from' | 'to'
-export type RouteOptions = { mode: TravelMode; ada: boolean }
+export type RouteOptions = { mode: TravelMode; ada: boolean; avoidStreets: boolean }
 
 /**
  * @param onRoute called when a full request (start and destination) is ready
- * @param onOptions called when the mode or ADA setting changes, even before a destination is chosen
+ * @param onOptions called when the mode, ADA, or avoidStreets setting changes, even before a destination is chosen
  */
 export function useRouteSearch(
   onRoute: (request: RouteRequest) => void,
@@ -49,6 +49,7 @@ export function useRouteSearch(
   const activeField = ref<SearchField | null>(null)
   const mode = ref<TravelMode>('walking')
   const ada = ref(false)
+  const avoidStreets = ref(false)
   const recentSearches = ref<Building[]>([])
 
   /**
@@ -161,13 +162,14 @@ export function useRouteSearch(
       toId: selected.value.id,
       mode: mode.value,
       ada: ada.value,
+      avoidStreets: avoidStreets.value,
     })
   }
 
-  // When the mode or ADA setting changes, tell the map right away. Then request a
-  // route if a destination is already chosen. Filter changes never clear the destination.
-  watch([mode, ada], () => {
-    onOptions?.({ mode: mode.value, ada: ada.value })
+  // When a filter changes, tell the map right away. Then request a route if a
+  // destination is already chosen. Filter changes never clear the destination.
+  watch([mode, ada, avoidStreets], () => {
+    onOptions?.({ mode: mode.value, ada: ada.value, avoidStreets: avoidStreets.value })
     submitRoute()
   })
 
@@ -188,6 +190,7 @@ export function useRouteSearch(
     activeField,
     mode,
     ada,
+    avoidStreets,
     recentSearches,
     suggestions,
     prefillCurrentLocation,

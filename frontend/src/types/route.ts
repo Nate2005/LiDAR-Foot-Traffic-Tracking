@@ -15,4 +15,5 @@ export interface RouteRequest {
   toId: string
   mode: TravelMode
   ada: boolean
+  avoidStreets: boolean
 }

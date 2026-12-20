@@ -11,6 +11,19 @@ interface FakeSource {
   setData: Mock
 }
 
+interface Opened {
+  campus: Awaited<ReturnType<typeof createMap>>
+  map: InstanceType<typeof fake.FakeMap>
+  container: HTMLElement
+  status: HTMLElement
+  source: (id: string) => FakeSource
+  layerPaint: (id: string) => Record<string, unknown> | undefined
+  markers: () => string[]
+  routeLine: () => number[][] | null
+  routeColor: () => string
+  click: (id: Id, dx?: number) => void
+}
+
 const fake = vi.hoisted(() => {
   const state = { current: null as FakeMap | null, styleLoaded: true }
 
@@ -20,7 +33,7 @@ const fake = vi.hoisted(() => {
     handlers: Record<string, Array<(e?: unknown) => void>> = {}
     onceHandlers: Record<string, Array<() => void>> = {}
     sources = new Map<string, { spec: { data?: unknown }; setData: ReturnType<typeof vi.fn> }>()
-    layers: Array<{ id: string; type: string; source: string }> = []
+    layers: Array<{ id: string; type: string; source: string; paint?: Record<string, unknown> }> = []
     setPaintProperty = vi.fn()
     setMaxBounds = vi.fn()
     addControl = vi.fn()
@@ -45,9 +58,10 @@ const fake = vi.hoisted(() => {
     addSource(id: string, spec: { data?: unknown }) {
       this.sources.set(id, { spec, setData: vi.fn() })
     }
-    addLayer(layer: { id: string; type: string; source: string }) {
+    addLayer(layer: { id: string; type: string; source: string; paint?: Record<string, unknown> }) {
       this.layers.push(layer)
     }
+
     getSource(id: string) {
       return this.sources.get(id)
     }
@@ -149,7 +163,7 @@ function mockData(opts: { bike?: boolean; walkwaysStatus?: number } = {}) {
 const style = () => ({ version: 8 as const, sources: {}, layers: [] })
 
 /** Creates the map and returns handles for inspecting what was drawn. */
-async function open(opts: { bike?: boolean; styleLoaded?: boolean } = {}) {
+async function open(opts: { bike?: boolean; styleLoaded?: boolean } = {}): Promise<Opened> {
   fake.state.styleLoaded = opts.styleLoaded ?? true
   mockData({ bike: opts.bike })
   const container = document.createElement('div')
@@ -166,15 +180,17 @@ async function open(opts: { bike?: boolean; styleLoaded?: boolean } = {}) {
       geometry?: { coordinates: number[][] }
     }
   }
+
+  /** The paint spec MapLibre was given for a layer, e.g. its line-color expression. */
+  const layerPaint = (id: string) => map.layers.find((l) => l.id === id)?.paint
   return {
     campus,
     map,
     container,
     status,
     source,
-    /** Labels of the markers currently on the map, e.g. ['A', 'B']. */
+    layerPaint,
     markers: () => (lastData('campus-selection').features ?? []).map((f) => f.properties.label),
-    /** Coordinates of the route line, or null when no route is drawn. */
     routeLine: () => lastData('campus-route').geometry?.coordinates ?? null,
     routeColor: () => {
       const calls = map.setPaintProperty.mock.calls
@@ -263,6 +279,21 @@ describe('layers', () => {
     expect(m.source('campus-graph').spec.data).toBe('/campus_graph_connected.geojson')
   })
 
+  it('colors walkway edges by traffic level, with unknown levels falling back to blue', async () => {
+   const m = await open()
+   expect(m.layerPaint('campus-graph-edges')).toEqual({
+     'line-color': [
+       'match',
+       ['get', 'traffic_level'],
+       'low', '#2ecc71',
+       'medium', '#f1c40f',
+       'high', '#e74c3c',
+       '#1500ff',
+     ],
+    'line-width': 2,
+    })
+  })
+
   it('starts with nothing selected and the status box hidden', async () => {
     const m = await open()
     expect(m.markers()).toEqual([])
@@ -274,14 +305,14 @@ describe('layers', () => {
 describe('showRoute', () => {
   it('marks both ends and draws the route', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     expect(m.markers()).toEqual(['A', 'B'])
     expect(m.routeLine()).toEqual([pos.A, pos.B, pos.C])
   })
 
   it('shows the status box with names and distance', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     expect(m.status.style.display).toBe('block')
     // Entrances show building name and entrance number; other nodes show their id.
     expect(m.status.textContent).toContain('A → Test Hall (entrance 2)')
@@ -290,20 +321,20 @@ describe('showRoute', () => {
 
   it('draws walking routes in red', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     expect(m.routeColor()).toBe('#ff0000')
   })
 
   it('draws ADA routes in light blue and labels them ADA', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', true)
+    m.campus.showRoute('A', 'C', 'walking', true, false)
     expect(m.routeColor()).toBe('#7fd8ff')
     expect(m.status.textContent).toContain('ADA: 50 m')
   })
 
   it('uses the bike network and orange for bike routes', async () => {
     const m = await open({ bike: true })
-    m.campus.showRoute('A', 'C', 'bike', false)
+    m.campus.showRoute('A', 'C', 'bike', false, false)
     expect(m.routeLine()).toEqual([pos.A, pos.C]) // the direct bike path, not via B
     expect(m.routeColor()).toBe('#ff8c00')
     expect(m.status.textContent).toContain('Bike: 99 m')
@@ -311,7 +342,7 @@ describe('showRoute', () => {
 
   it('draws no line and hides the status for bike when there is no bike network', async () => {
     const m = await open({ bike: false })
-    m.campus.showRoute('A', 'C', 'bike', false)
+    m.campus.showRoute('A', 'C', 'bike', false, false)
     expect(m.markers()).toEqual(['A', 'B'])
     expect(m.routeLine()).toBeNull()
     expect(m.status.style.display).toBe('none')
@@ -319,7 +350,7 @@ describe('showRoute', () => {
 
   it('keeps the markers but draws no line when the points are not connected', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'E', 'walking', false)
+    m.campus.showRoute('A', 'E', 'walking', false, false)
     expect(m.markers()).toEqual(['A', 'B'])
     expect(m.routeLine()).toBeNull()
     expect(m.status.style.display).toBe('none')
@@ -327,26 +358,26 @@ describe('showRoute', () => {
 
   it('hides a status that was showing when the new selection has no route', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     expect(m.status.style.display).toBe('block')
 
-    m.campus.showRoute('A', 'E', 'walking', false) // not connected
+    m.campus.showRoute('A', 'E', 'walking', false, false) // not connected
     expect(m.status.style.display).toBe('none')
     expect(m.routeLine()).toBeNull()
   })
 
   it('ignores unknown node ids without drawing a new route', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     const drawn = m.source('campus-route').setData.mock.calls.length
-    expect(() => m.campus.showRoute('A', 'nope', 'walking', false)).not.toThrow()
+    expect(() => m.campus.showRoute('A', 'nope', 'walking', false, false)).not.toThrow()
     expect(m.source('campus-route').setData.mock.calls.length).toBe(drawn)
     expect(m.status.style.display).toBe('none')
   })
 
   it('draws a route requested before the style finished loading once it loads', async () => {
     const m = await open({ styleLoaded: false })
-    expect(() => m.campus.showRoute('A', 'C', 'walking', false)).not.toThrow()
+    expect(() => m.campus.showRoute('A', 'C', 'walking', false, false)).not.toThrow()
     m.map.fire('load')
     expect(m.routeLine()).toEqual([pos.A, pos.B, pos.C])
     expect(m.markers()).toEqual(['A', 'B'])
@@ -356,8 +387,8 @@ describe('showRoute', () => {
 describe('setOptions', () => {
   it('redraws the current route with the new mode', async () => {
     const m = await open({ bike: true })
-    m.campus.showRoute('A', 'C', 'walking', false)
-    m.campus.setOptions('bike', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
+    m.campus.setOptions('bike', false, false)
     expect(m.routeLine()).toEqual([pos.A, pos.C])
     expect(m.routeColor()).toBe('#ff8c00')
     expect(m.status.textContent).toContain('Bike: 99 m')
@@ -365,30 +396,30 @@ describe('setOptions', () => {
 
   it('switches an existing route to ADA', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
-    m.campus.setOptions('walking', true)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
+    m.campus.setOptions('walking', true, false)
     expect(m.routeColor()).toBe('#7fd8ff')
     expect(m.status.textContent).toContain('ADA: 50 m')
   })
 
   it('clears the route and status when the new mode has no route (bike without a bike network)', async () => {
     const m = await open({ bike: false })
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     expect(m.routeLine()).not.toBeNull()
 
-    m.campus.setOptions('bike', false)
+    m.campus.setOptions('bike', false, false)
     expect(m.routeLine()).toBeNull()
     expect(m.status.style.display).toBe('none')
     expect(m.markers()).toEqual(['A', 'B']) // the selection stays
 
-    m.campus.setOptions('walking', false) // switching back brings the route back
+    m.campus.setOptions('walking', false, false) // switching back brings the route back
     expect(m.routeLine()).toEqual([pos.A, pos.B, pos.C])
     expect(m.status.style.display).toBe('block')
   })
 
   it('only sets the color when there is no route yet', async () => {
     const m = await open()
-    m.campus.setOptions('walking', true)
+    m.campus.setOptions('walking', true, false)
     expect(m.routeColor()).toBe('#7fd8ff')
     expect(m.routeLine()).toBeNull()
     expect(m.status.style.display).toBe('none')
@@ -396,7 +427,7 @@ describe('setOptions', () => {
 
   it('applies the chosen options to routes picked by clicking', async () => {
     const m = await open()
-    m.campus.setOptions('walking', true)
+    m.campus.setOptions('walking', true, false)
     m.click('A')
     m.click('C')
     expect(m.routeColor()).toBe('#7fd8ff')
@@ -460,7 +491,7 @@ describe('clicking the map', () => {
 describe('clearing', () => {
   it('clear() removes the markers, the route and the status', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     m.campus.clear()
     expect(m.markers()).toEqual([])
     expect(m.routeLine()).toBeNull()
@@ -469,7 +500,7 @@ describe('clearing', () => {
 
   it('the Clear button in the status box does the same', async () => {
     const m = await open()
-    m.campus.showRoute('A', 'C', 'walking', false)
+    m.campus.showRoute('A', 'C', 'walking', false, false)
     m.status.querySelector('button')!.click()
     expect(m.markers()).toEqual([])
     expect(m.routeLine()).toBeNull()
@@ -478,8 +509,8 @@ describe('clearing', () => {
 
   it('keeps the chosen mode after clearing', async () => {
     const m = await open()
-    m.campus.setOptions('walking', true)
-    m.campus.showRoute('A', 'C', 'walking', true)
+    m.campus.setOptions('walking', true, false)
+    m.campus.showRoute('A', 'C', 'walking', true, false)
     m.campus.clear()
     m.click('A')
     m.click('C')

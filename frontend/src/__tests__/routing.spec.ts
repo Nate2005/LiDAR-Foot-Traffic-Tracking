@@ -148,22 +148,22 @@ describe('findRoute', () => {
   }
 
   it('uses the walking network for walking', async () => {
-    expect(findRoute(await networks(true), 'A', 'B', 'walking', false)!.distance).toBe(10)
+    expect(findRoute(await networks(true), 'A', 'B', 'walking', false, false)!.distance).toBe(10)
   })
 
   it('uses the walking network for ADA', async () => {
-    expect(findRoute(await networks(true), 'A', 'B', 'walking', true)!.distance).toBe(10)
+    expect(findRoute(await networks(true), 'A', 'B', 'walking', true, false)!.distance).toBe(10)
   })
 
   it('uses the bike network for bike', async () => {
-    expect(findRoute(await networks(true), 'A', 'B', 'bike', false)!.distance).toBe(99)
+    expect(findRoute(await networks(true), 'A', 'B', 'bike', false, false)!.distance).toBe(99)
   })
 
   it('returns null for bike when there is no bike network', async () => {
-    expect(findRoute(await networks(false), 'A', 'B', 'bike', false)).toBeNull()
+    expect(findRoute(await networks(false), 'A', 'B', 'bike', false, false)).toBeNull()
   })
 
   it('returns null for unknown nodes', async () => {
-    expect(findRoute(await networks(true), 'A', 'Z', 'walking', false)).toBeNull()
+    expect(findRoute(await networks(true), 'A', 'Z', 'walking', false, false)).toBeNull()
   })
 })

@@ -3,10 +3,15 @@ import { ref } from 'vue'
 import { useRouteFilters } from '../composables/useRouteFilters'
 import type { TravelMode } from '../types/route'
 
-function setup(initialMode: TravelMode = 'walking', initialAda = false) {
+function setup(
+  initialMode: TravelMode = 'walking',
+  initialAda = false,
+  initialAvoidStreets = false,
+) {
   const mode = ref<TravelMode>(initialMode)
   const ada = ref(initialAda)
-  return { mode, ada, ...useRouteFilters(mode, ada) }
+  const avoidStreets = ref(initialAvoidStreets)
+  return { mode, ada, avoidStreets, ...useRouteFilters(mode, ada, avoidStreets) }
 }
 
 describe('useRouteFilters', () => {
@@ -64,6 +69,12 @@ describe('useRouteFilters', () => {
       expect(mode.value).toBe('bike')
       expect(ada.value).toBe(false)
     })
+
+    it('leaves avoidStreets untouched', () => {
+      const { avoidStreets, setMode } = setup('walking', false, true)
+      setMode('bike')
+      expect(avoidStreets.value).toBe(true)
+    })
   })
 
   describe('toggleAda', () => {
@@ -84,16 +95,39 @@ describe('useRouteFilters', () => {
       expect(isActive('walking')).toBe(true)
       expect(isActive('ada')).toBe(false)
     })
+
+    it('leaves avoidStreets untouched', () => {
+      const { avoidStreets, toggleAda } = setup('walking', false, true)
+      toggleAda()
+      expect(avoidStreets.value).toBe(true)
+    })
   })
 
-  it('only ever has one active filter across any sequence of presses', () => {
-    const { setMode, toggleAda, isActive } = setup()
+  describe('toggleAvoidStreets', () => {
+    it('toggles avoidStreets independently of mode and ADA', () => {
+      const { mode, ada, avoidStreets, toggleAvoidStreets, isActive } = setup('bike', false, false)
+      toggleAvoidStreets()
+      expect(avoidStreets.value).toBe(true)
+      expect(mode.value).toBe('bike')
+      expect(isActive('bike')).toBe(true)
+
+      toggleAvoidStreets()
+      expect(avoidStreets.value).toBe(false)
+      expect(ada.value).toBe(false)
+      expect(isActive('bike')).toBe(true)
+    })
+  })
+
+  it('only ever has one active exclusive filter across any sequence of presses', () => {
+    const { setMode, toggleAda, toggleAvoidStreets, isActive } = setup()
     const steps = [
       () => setMode('bike'),
+      () => toggleAvoidStreets(),
       () => toggleAda(),
       () => setMode('walking'),
       () => toggleAda(),
       () => toggleAda(),
+      () => toggleAvoidStreets(),
       () => setMode('bike'),
     ]
     for (const step of steps) {

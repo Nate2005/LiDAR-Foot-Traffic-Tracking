@@ -7,12 +7,13 @@ function buttons(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('RouteFilterBar', () => {
-  it('defaults to walking with ADA off', () => {
+  it('defaults to walking with ADA and avoidStreets off', () => {
     const wrapper = mount(RouteFilterBar)
-    const [walking, bike, ada] = buttons(wrapper)
+    const [walking, bike, ada, avoidStreets] = buttons(wrapper)
     expect(walking!.attributes('aria-pressed')).toBe('true')
     expect(bike!.attributes('aria-pressed')).toBe('false')
     expect(ada!.attributes('aria-pressed')).toBe('false')
+    expect(avoidStreets!.attributes('aria-pressed')).toBe('false')
   })
 
   it('setMode emits the chosen travel mode', async () => {
@@ -27,25 +28,36 @@ describe('RouteFilterBar', () => {
     expect(wrapper.emitted('update:ada')?.[0]).toEqual([true])
   })
 
-  it('un-presses the other filters when one is pressed', async () => {
+  it('toggleAvoidStreets emits the opposite of the current value', async () => {
+    const wrapper = mount(RouteFilterBar, { props: { avoidStreets: false } })
+    await buttons(wrapper)[3]!.trigger('click')
+    expect(wrapper.emitted('update:avoidStreets')?.[0]).toEqual([true])
+  })
+
+  it('un-presses the other exclusive filters when one is pressed, without clearing avoidStreets', async () => {
     const wrapper = mount(RouteFilterBar, {
       props: {
         mode: 'walking' as const,
         ada: false,
+        avoidStreets: true,
         'onUpdate:mode': (v: string) => wrapper.setProps({ mode: v as 'walking' | 'bike' }),
         'onUpdate:ada': (v: boolean) => wrapper.setProps({ ada: v }),
+        'onUpdate:avoidStreets': (v: boolean) => wrapper.setProps({ avoidStreets: v }),
       },
     })
     const pressed = () => buttons(wrapper).map((b) => b.attributes('aria-pressed'))
 
     await buttons(wrapper)[1]!.trigger('click') // bike
-    expect(pressed()).toEqual(['false', 'true', 'false'])
+    expect(pressed()).toEqual(['false', 'true', 'false', 'true'])
 
     await buttons(wrapper)[2]!.trigger('click') // ADA
-    expect(pressed()).toEqual(['false', 'false', 'true'])
+    expect(pressed()).toEqual(['false', 'false', 'true', 'true'])
 
     await buttons(wrapper)[0]!.trigger('click') // walking
-    expect(pressed()).toEqual(['true', 'false', 'false'])
+    expect(pressed()).toEqual(['true', 'false', 'false', 'true'])
+
+    await buttons(wrapper)[3]!.trigger('click') // toggle avoidStreets off
+    expect(pressed()).toEqual(['true', 'false', 'false', 'false'])
   })
 
   it('pressing a mode while ADA is on turns ADA off', async () => {

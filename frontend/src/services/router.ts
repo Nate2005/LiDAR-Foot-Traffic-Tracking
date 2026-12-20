@@ -19,6 +19,12 @@ export interface WalkwayProperties {
   weight_m: number;
   /** Missing or true means usable by everyone; false means it's excluded for ADA routes. */
   accessible?: boolean;
+  /** Current foot-traffic level for this segment, if known. */
+  traffic_level?: 'low' | 'medium' | 'high';
+  /** True if this walkway runs along a public street rather than campus paths. */
+  on_street?: boolean;
+   /** When true, walkways marked on_street: true are skipped. */
+  avoidStreets?: boolean;
 }
 
 export interface WalkwayFeature {
@@ -35,6 +41,8 @@ export interface WalkwaysGeoJSON {
 export interface RouteOptions {
   /** When true, walkways marked accessible: false are skipped. */
   accessibleOnly?: boolean;
+ /** When true, walkways marked on_street: true are skipped. */
+  avoidStreets?: boolean;
 }
 
 export interface RouteResult {
@@ -54,7 +62,8 @@ interface Edge {
   start: NodeId;
   end: NodeId;
   weight: number;
-  accessible: boolean;
+ accessible: boolean;
+ onStreet: boolean;          
   coords: Position[];
 }
 
@@ -64,6 +73,7 @@ interface Arc {
   walkway: WalkwayId;
   weight: number;
   accessible: boolean;
+  onStreet: boolean;
   /** True when travel goes end -> start, so the geometry must be reversed when drawn. */
   reversed: boolean;
 }
@@ -158,6 +168,7 @@ export class CampusRouter {
         weight: p.weight_m,
         // Anything not explicitly false is treated as accessible.
         accessible: p.accessible !== false,
+         onStreet: p.on_street === true, //anything not explicitly true is treated as off-street
         coords: f.geometry.coordinates,
       };
       this.edges.set(edge.id, edge);
@@ -189,6 +200,7 @@ export class CampusRouter {
       walkway: edge.id,
       weight: edge.weight,
       accessible: edge.accessible,
+      onStreet: edge.onStreet,
       reversed,
     });
   }
@@ -202,6 +214,7 @@ export class CampusRouter {
    */
   route(startNode: NodeId, endNode: NodeId, options: RouteOptions = {}): RouteResult | null {
     const accessibleOnly = !!options.accessibleOnly;
+    const avoidStreets = !!options.avoidStreets; 
     if (!this.adj.has(startNode) || !this.adj.has(endNode)) return null;
 
     if (startNode === endNode) {
@@ -232,6 +245,7 @@ export class CampusRouter {
 
       for (const arc of this.adj.get(u) ?? []) {
         if (accessibleOnly && !arc.accessible) continue;
+        if (avoidStreets && arc.onStreet) continue;
         if (done.has(arc.to)) continue;
         const nd = d + arc.weight;
         const best = dist.get(arc.to);

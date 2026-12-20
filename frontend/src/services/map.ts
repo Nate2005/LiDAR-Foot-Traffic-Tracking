@@ -24,6 +24,14 @@ const ROUTE_COLORS = {
   ada: '#7fd8ff',     // light blue
 } as const
 
+// ** Traffic Colors **//
+const TRAFFIC_COLORS = {
+  low: '#2ecc71',     // green
+  medium: '#f1c40f',  // yellow
+  high: '#e74c3c',    // red
+  unknown: '#1500ff', // your current default blue
+} as const
+
 function routeColor(mode: TravelMode, ada: boolean): string {
   return ada ? ROUTE_COLORS.ada : ROUTE_COLORS[mode]
 }
@@ -33,9 +41,9 @@ export interface CampusMap {
   /** The underlying MapLibre instance. Call map.remove() when the page unmounts. */
   map: maplibregl.Map
   /** Draw a route between two node IDs using the given mode and ADA setting. */
-  showRoute(fromNodeId: NodeId, toNodeId: NodeId, mode: TravelMode, ada: boolean): void
+  showRoute(fromNodeId: NodeId, toNodeId: NodeId, mode: TravelMode, ada: boolean,avoidStreets: boolean ): void
   /** Change mode or ADA. Redraws the current route if there is one. */
-  setOptions(mode: TravelMode, ada: boolean): void
+  setOptions(mode: TravelMode, ada: boolean, avoidStreets: boolean): void
   /** Clear the start and end points and the route. */
   clear(): void
   /** Shows a short message in the status box (for example "No route found"). */
@@ -161,6 +169,7 @@ export async function createMap(
   let end: NodeRecord | null = null
   let mode: TravelMode = 'walking'
   let ada = false
+  let avoidStreets = false 
 
   /**
    * Note that this status box was used for debug routes, kept if needed
@@ -246,7 +255,7 @@ export async function createMap(
     }
 
     // Both endpoints are set: compute and draw the route for the current mode.
-    const route = findRoute(networks, start.id, end.id, mode, ada)
+    const route = findRoute(networks, start.id, end.id, mode, ada, avoidStreets)
     ;(map.getSource('campus-route') as GeoJSONSource).setData(toFeature(route))
     map.setPaintProperty('campus-route', 'line-color', routeColor(mode, ada))
 
@@ -272,9 +281,10 @@ export async function createMap(
   }
 
   /** Changes mode or ADA without changing the endpoints. */
-  function setOptions(nextMode: TravelMode, nextAda: boolean) {
+  function setOptions(nextMode: TravelMode, nextAda: boolean,nextAvoidStreets: boolean) {
     mode = nextMode
     ada = nextAda
+    avoidStreets = nextAvoidStreets
     draw()
   }
 
@@ -284,7 +294,7 @@ export async function createMap(
   }
 
   /** Sets the endpoints from node IDs (used by the search panel). */
-  function showRoute(fromNodeId: NodeId, toNodeId: NodeId, nextMode: TravelMode, nextAda: boolean) {
+  function showRoute(fromNodeId: NodeId, toNodeId: NodeId, nextMode: TravelMode, nextAda: boolean, nextAvoidStreets: boolean) {
     const from = nodeById.get(fromNodeId)
     const to = nodeById.get(toNodeId)
     if (!from || !to) {
@@ -295,6 +305,7 @@ export async function createMap(
     end = to
     mode = nextMode
     ada = nextAda
+    avoidStreets = nextAvoidStreets  
     draw()
   }
 
@@ -325,7 +336,17 @@ export async function createMap(
       id: 'campus-graph-edges',
       type: 'line',
       source: 'campus-graph-edges',
-      paint: { 'line-color': '#1500ff', 'line-width': 2 }
+      paint: {
+        'line-color': [
+          'match',
+          ['get', 'traffic_level'],
+          'low', TRAFFIC_COLORS.low,
+          'medium', TRAFFIC_COLORS.medium,
+          'high', TRAFFIC_COLORS.high,
+          TRAFFIC_COLORS.unknown,
+        ],
+        'line-width': 2,
+      }
     })
 
     // Black node dots.
@@ -339,6 +360,7 @@ export async function createMap(
       source: 'campus-graph',
       paint: { 'circle-radius': 3, 'circle-color': '#000000' }
     })
+
 
     // The route line. Its color is set by draw(), so the default here doesn't matter.
     map.addSource('campus-route', { type: 'geojson', data: EMPTY_FC })

@@ -30,12 +30,13 @@ describe('useRouteSearch', () => {
   })
 
   describe('initial state / init', () => {
-    it('starts empty with walking, ADA off and no active field', () => {
+    it('starts empty with walking, ADA off, avoidStreets off and no active field', () => {
       const s = setup()
       expect(s.fromText.value).toBe('')
       expect(s.toText.value).toBe('')
       expect(s.mode.value).toBe('walking')
       expect(s.ada.value).toBe(false)
+      expect(s.avoidStreets.value).toBe(false)
       expect(s.activeField.value).toBeNull()
       expect(s.recentSearches.value).toEqual([])
     })
@@ -278,6 +279,7 @@ describe('useRouteSearch', () => {
         toId: crowley.id,
         mode: 'walking',
         ada: false,
+        avoidStreets: false,
       })
     })
 
@@ -316,6 +318,7 @@ describe('useRouteSearch', () => {
         toId: crowley.id,
         mode: 'walking',
         ada: false,
+        avoidStreets: false,
       })
     })
 
@@ -352,12 +355,14 @@ describe('useRouteSearch', () => {
       const s = setup()
       s.selectBuilding(crowley)
       s.mode.value = 'bike'
+      s.avoidStreets.value = true
       s.submitRoute()
       expect(s.onRoute).toHaveBeenLastCalledWith({
         fromId: null,
         toId: crowley.id,
         mode: 'bike',
         ada: false,
+        avoidStreets: true,
       })
     })
   })
@@ -381,10 +386,20 @@ describe('useRouteSearch', () => {
       expect(s.onRoute).toHaveBeenCalledWith(expect.objectContaining({ ada: true }))
     })
 
+    it('re-emits the route when avoidStreets changes after a destination was chosen', async () => {
+      const s = setup()
+      s.selectBuilding(crowley)
+      s.onRoute.mockClear()
+      s.avoidStreets.value = true
+      await nextTick()
+      expect(s.onRoute).toHaveBeenCalledWith(expect.objectContaining({ avoidStreets: true }))
+    })
+
     it('does not emit when filters change before any destination is chosen', async () => {
       const s = setup()
       s.mode.value = 'bike'
       s.ada.value = true
+      s.avoidStreets.value = true
       await nextTick()
       expect(s.onRoute).not.toHaveBeenCalled()
     })
@@ -395,7 +410,7 @@ describe('useRouteSearch', () => {
       const s = useRouteSearch(onRoute, onOptions)
       s.mode.value = 'bike'
       await nextTick()
-      expect(onOptions).toHaveBeenCalledWith({ mode: 'bike', ada: false })
+      expect(onOptions).toHaveBeenCalledWith({ mode: 'bike', ada: false, avoidStreets: false })
       expect(onRoute).not.toHaveBeenCalled()
     })
 
@@ -404,14 +419,24 @@ describe('useRouteSearch', () => {
       const s = useRouteSearch(vi.fn(), onOptions)
       s.ada.value = true
       await nextTick()
-      expect(onOptions).toHaveBeenCalledWith({ mode: 'walking', ada: true })
+      expect(onOptions).toHaveBeenCalledWith({ mode: 'walking', ada: true, avoidStreets: false })
+    })
+
+    it('calls onOptions when avoidStreets changes', async () => {
+      const onOptions = vi.fn()
+      const s = useRouteSearch(vi.fn(), onOptions)
+      s.avoidStreets.value = true
+      await nextTick()
+      expect(onOptions).toHaveBeenCalledWith({ mode: 'walking', ada: false, avoidStreets: true })
     })
 
     it('works without an onOptions callback', async () => {
       const s = setup()
       s.mode.value = 'bike'
+      s.avoidStreets.value = true
       await nextTick()
       expect(s.mode.value).toBe('bike')
+      expect(s.avoidStreets.value).toBe(true)
     })
 
     it('emits once when mode and ADA change together', async () => {

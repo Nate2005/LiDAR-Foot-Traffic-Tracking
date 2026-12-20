@@ -46,6 +46,21 @@
         <path d="M6.5 11.5a5.2 5.2 0 1 0 7.8 6.4" />
       </svg>
     </button>
+    <button
+      type="button"
+      class="pill toggle-pill"
+      :class="{ active: avoidStreets }"
+      :aria-pressed="avoidStreets"
+      aria-label="Avoid street routes"
+      title="Avoid streets"
+      @click="toggleAvoidStreets"
+    >
+      <svg viewBox="0 0 24 24" class="icon toggle-icon" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M6.2 6.2 17.8 17.8" />
+      </svg>
+      <span>No streets</span>
+    </button>
   </div>
 </template>
 
@@ -53,18 +68,18 @@
 import { useRouteFilters } from '../composables/useRouteFilters'
 import type { TravelMode } from '../types/route'
 
-// Props map to the class diagram: activeMode and adaEnabled.
 const mode = defineModel<TravelMode>('mode', { default: 'walking' })
 const ada = defineModel<boolean>('ada', { default: false })
+const avoidStreets = defineModel<boolean>('avoidStreets', { default: false })
 
-// Button logic (one filter pressed at a time) lives in the composable.
-const { isActive, setMode, toggleAda } = useRouteFilters(mode, ada)
+const { isActive, setMode, toggleAda, toggleAvoidStreets } = useRouteFilters(mode, ada, avoidStreets)
 </script>
 
 <style scoped>
 .filter-bar {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   padding-top: 8px;
 }
 
@@ -100,6 +115,29 @@ const { isActive, setMode, toggleAda } = useRouteFilters(mode, ada)
   background: var(--unr-blue);
   border-color: var(--unr-blue);
   color: var(--unr-white);
+}
+
+.toggle-pill {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  gap: 6px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  border-style: dashed;
+}
+
+.toggle-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.toggle-pill.active {
+  border-style: solid;
+  background: color-mix(in srgb, var(--unr-blue) 14%, var(--unr-white));
+  border-color: var(--unr-blue);
+  color: var(--unr-blue);
 }
 
 .pill:focus-visible {

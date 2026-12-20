@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
-- Map page. Creates the campus map on mount, forwards search results to it,
-- and removes it on unmount.
+ * Map page. Creates the campus map on mount, forwards search results to it,
+ * and removes it on unmount.
  */
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import rawStyle from '../styles/style-unr'
@@ -13,11 +13,14 @@ import type { RouteRequest, TravelMode } from '../types/route'
 
 import SearchPanel from '../components/SearchPanel.vue'
 
+/** Toggle between backend API (true) and static public/ GeoJSON files (false). */
+const USE_API = import.meta.env.VITE_USE_API !== 'false'
+
 /** The container element for the map. */
 const mapEl = ref<HTMLDivElement | null>(null)
 /**
-- The map controller from createMap(). shallowRef stops Vue from making the
-- MapLibre object reactive, which can break it.
+ * The map controller from createMap(). shallowRef stops Vue from making the
+ * MapLibre object reactive, which can break it.
  */
 const campus = shallowRef<CampusMap | null>(null)
 
@@ -51,14 +54,13 @@ function onRoute(request: RouteRequest) {
     campus.value.showMessage('That building has no path nearby yet')
     return
   }
-  campus.value.showRoute(fromNode, toNode, request.mode, request.ada)
+  campus.value.showRoute(fromNode, toNode, request.mode, request.ada, request.avoidStreets)
 }
 
-/** Uses the device location as the start. Needs API data to find the nearest path node. */
+/** Uses the device location as the start. Needs graph data to find the nearest path node. */
 function routeFromCurrentLocation(toNode: string, request: RouteRequest) {
   const data = campusData.data.value
   if (!data) {
-    // "Current location" isn't available without the graph data
     console.warn('Current location routing not implemented')
     return
   }
@@ -75,7 +77,7 @@ function routeFromCurrentLocation(toNode: string, request: RouteRequest) {
         map.showMessage('You do not seem to be on campus. Pick a starting building')
         return
       }
-      map.showRoute(hit.node.id, toNode, request.mode, request.ada)
+      map.showRoute(hit.node.id, toNode, request.mode, request.ada, request.avoidStreets)
     },
     () => map.showMessage('Could not get your location. Pick a starting building'),
     { enableHighAccuracy: true, timeout: 10000 },
@@ -83,22 +85,17 @@ function routeFromCurrentLocation(toNode: string, request: RouteRequest) {
 }
 
 /** Handles a mode or ADA change from the search panel. */
-function onOptions(options: { mode: TravelMode; ada: boolean }) {
-  campus.value?.setOptions(options.mode, options.ada)
+function onOptions(options: { mode: TravelMode; ada: boolean; avoidStreets: boolean }) {
+  campus.value?.setOptions(options.mode, options.ada, options.avoidStreets)
 }
 
-/** checks to see of map container is rendered **/
 onMounted(async () => {
   if (!mapEl.value) {
     console.error('Map container not rendered')
     return
   }
   try {
-    // structuredClone so each mount gets its own copy of the style object,
-    // since createMap adds to it.
-    // Load the buildings and path graph from the API first. If that fails, the
-    // map falls back to the static files and the search to the static list.
-    const data = await campusData.load()
+    const data = await campusData.load({ useApi: USE_API })
     campus.value = await createMap(mapEl.value, structuredClone(rawStyle), data)
   } catch (err) {
     console.error('createMap failed:', err)
@@ -106,7 +103,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  // Free the WebGL context and the map's resources when leaving the page.
   campus.value?.map.remove()
   campus.value = null
 })

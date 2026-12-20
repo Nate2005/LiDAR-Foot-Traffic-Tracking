@@ -35,7 +35,7 @@ describe('SearchPanel', () => {
     const emitted = wrapper.emitted('route')
     expect(emitted).toBeTruthy()
     expect(emitted![emitted!.length - 1]).toEqual([
-      { fromId: null, toId: 'joe-crowley-union', mode: 'walking', ada: true },
+      { fromId: null, toId: 'joe-crowley-union', mode: 'walking', ada: true, avoidStreets: false },
     ])
   })
 
@@ -76,7 +76,13 @@ describe('SearchPanel', () => {
     await wrapper.find('.item').trigger('mousedown')
     const emitted = wrapper.emitted('route')!
     expect(emitted[emitted.length - 1]).toEqual([
-      { fromId: 'pennington-engineering', toId: 'joe-crowley-union', mode: 'walking', ada: false },
+      {
+        fromId: 'pennington-engineering',
+        toId: 'joe-crowley-union',
+        mode: 'walking',
+        ada: false,
+        avoidStreets: false,
+      },
     ])
   })
 
@@ -93,9 +99,9 @@ describe('SearchPanel', () => {
     const wrapper = mount(SearchPanel)
     const pills = wrapper.findAll('.pill')
     await pills[1]!.trigger('click')
-    expect(pills.map((p) => p.classes('active'))).toEqual([false, true, false])
+    expect(pills.map((p) => p.classes('active'))).toEqual([false, true, false, false])
     await pills[2]!.trigger('click')
-    expect(pills.map((p) => p.classes('active'))).toEqual([false, false, true])
+    expect(pills.map((p) => p.classes('active'))).toEqual([false, false, true, false])
   })
 
   it('filters the From suggestions as the user types', async () => {
@@ -150,10 +156,14 @@ describe('SearchPanel', () => {
     const wrapper = mount(SearchPanel)
     await wrapper.findAll('.pill')[2]!.trigger('click') // ADA
     const options = () => wrapper.emitted('options')!
-    expect(options()[options().length - 1]).toEqual([{ mode: 'walking', ada: true }])
+    expect(options()[options().length - 1]).toEqual([
+      { mode: 'walking', ada: true, avoidStreets: false },
+    ])
     expect(wrapper.emitted('route')).toBeUndefined()
 
     await wrapper.findAll('.pill')[1]!.trigger('click') // bike
-    expect(options()[options().length - 1]).toEqual([{ mode: 'bike', ada: false }])
+    expect(options()[options().length - 1]).toEqual([
+      { mode: 'bike', ada: false, avoidStreets: false },
+    ])
   })
 })

@@ -42,6 +42,7 @@ describe('route search flow (integration)', () => {
       toId: 'joe-crowley-union',
       mode: 'walking',
       ada: false,
+      avoidStreets: false,
     })
     expect((wrapper.find('input[aria-label="To"]').element as HTMLInputElement).value).toBe(
       'Joe Crowley Student Union',
@@ -63,6 +64,7 @@ describe('route search flow (integration)', () => {
       toId: 'knowledge-center',
       mode: 'walking',
       ada: false,
+      avoidStreets: false,
     })
   })
 
@@ -73,15 +75,23 @@ describe('route search flow (integration)', () => {
     const pills = wrapper.findAll('.pill')
 
     await pills[1]!.trigger('click') // bike
-    expect(lastRoute(wrapper)).toMatchObject({ mode: 'bike', ada: false })
+    expect(lastRoute(wrapper)).toMatchObject({ mode: 'bike', ada: false, avoidStreets: false })
 
-    await pills[2]!.trigger('click') // ADA
-    expect(lastRoute(wrapper)).toMatchObject({ mode: 'walking', ada: true })
-    expect(pills.map((p) => p.classes('active'))).toEqual([false, false, true])
+    await pills[3]!.trigger('click') // avoidStreets on while biking
+    expect(lastRoute(wrapper)).toMatchObject({ mode: 'bike', ada: false, avoidStreets: true })
+    expect(pills.map((p) => p.classes('active'))).toEqual([false, true, false, true])
 
-    await pills[0]!.trigger('click') // walking again
-    expect(lastRoute(wrapper)).toMatchObject({ mode: 'walking', ada: false })
-    expect(pills.map((p) => p.classes('active'))).toEqual([true, false, false])
+    await pills[2]!.trigger('click') // ADA (keeps avoidStreets on)
+    expect(lastRoute(wrapper)).toMatchObject({ mode: 'walking', ada: true, avoidStreets: true })
+    expect(pills.map((p) => p.classes('active'))).toEqual([false, false, true, true])
+
+    await pills[0]!.trigger('click') // walking again (keeps avoidStreets on)
+    expect(lastRoute(wrapper)).toMatchObject({ mode: 'walking', ada: false, avoidStreets: true })
+    expect(pills.map((p) => p.classes('active'))).toEqual([true, false, false, true])
+
+    await pills[3]!.trigger('click') // avoidStreets off
+    expect(lastRoute(wrapper)).toMatchObject({ mode: 'walking', ada: false, avoidStreets: false })
+    expect(pills.map((p) => p.classes('active'))).toEqual([true, false, false, false])
   })
 
   it('changes the destination after one was already chosen', async () => {

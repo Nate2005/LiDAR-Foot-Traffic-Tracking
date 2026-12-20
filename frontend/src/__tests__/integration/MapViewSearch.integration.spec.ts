@@ -75,6 +75,7 @@ describe('MapView + SearchPanel (integration)', () => {
       'lawlor-events-center',
       'walking',
       false,
+      false,
     )
   })
 
@@ -95,13 +96,13 @@ describe('MapView + SearchPanel (integration)', () => {
     const pills = wrapper.findAll('.pill')
 
     await pills[2]!.trigger('click') // ADA
-    expect(fakeCampus.setOptions).toHaveBeenLastCalledWith('walking', true)
+    expect(fakeCampus.setOptions).toHaveBeenLastCalledWith('walking', true, false)
 
     await pills[1]!.trigger('click') // bike
-    expect(fakeCampus.setOptions).toHaveBeenLastCalledWith('bike', false)
+    expect(fakeCampus.setOptions).toHaveBeenLastCalledWith('bike', false, false)
 
     await pills[0]!.trigger('click') // walking
-    expect(fakeCampus.setOptions).toHaveBeenLastCalledWith('walking', false)
+    expect(fakeCampus.setOptions).toHaveBeenLastCalledWith('walking', false, false)
   })
 
   it('redraws with the new options when a filter changes after a route was drawn', async () => {
@@ -118,6 +119,7 @@ describe('MapView + SearchPanel (integration)', () => {
       'lawlor-events-center',
       'walking',
       true,
+      false,
     )
   })
 

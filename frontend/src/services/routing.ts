@@ -148,6 +148,7 @@ export function findRoute(
   toNode: string,
   mode: TravelMode,
   ada: boolean,
+  avoidStreets: boolean,
 ): RouteResult | null {
   if (mode === 'bike') {
     return networks.bike?.route(fromNode, toNode) ?? null
@@ -155,5 +156,6 @@ export function findRoute(
 
   return networks.walking.route(fromNode, toNode, {
     accessibleOnly: ada,
+    avoidStreets,
   })
 }

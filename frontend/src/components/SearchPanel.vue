@@ -42,7 +42,11 @@
       </li>
     </ul>
 
-    <RouteFilterBar v-model:mode="mode" v-model:ada="ada" />
+    <RouteFilterBar
+      v-model:mode="mode"
+      v-model:ada="ada"
+      v-model:avoidStreets="avoidStreets"
+    />
   </div>
 </template>
 
@@ -53,13 +57,13 @@
  */
 import { onMounted } from 'vue'
 import RouteFilterBar from './RouteFilterBar.vue'
-import { useRouteSearch } from '../composables/useRouteSearch'
-import type { RouteRequest, TravelMode } from '../types/route'
+import { useRouteSearch, type RouteOptions } from '../composables/useRouteSearch'
+import type { RouteRequest } from '../types/route'
 
-/** `route` fires when a full request is ready. `options` fires when the mode or ADA changes. */
+/** `route` fires when a full request is ready. `options` fires when mode, ADA, or avoidStreets changes. */
 const emit = defineEmits<{
   route: [request: RouteRequest]
-  options: [options: { mode: TravelMode; ada: boolean }]
+  options: [options: RouteOptions]
 }>()
 
 const {
@@ -68,6 +72,7 @@ const {
   activeField,
   mode,
   ada,
+  avoidStreets,
   suggestions,
   onFocus,
   onBlur,
