@@ -1,41 +1,34 @@
 /**
+
+*From api THEN Loading from the file 
+
+
+
+
  * Shared campus data for the search box and the map.
  *
  * Starts with the static building list (so the search works immediately and
- * when the API is down). load() fetches from either the API or static files
- * based on `useApi`; when it succeeds, the building list and building -> node
- * lookup are replaced.
+ * when the API is down). load() fetches the real data from the API once; when
+ * it succeeds, the building list and building -> node lookup are replaced.
  */
 import { computed, ref } from 'vue'
 import { buildings as staticBuildings } from '../data/buildings'
-import {
-  fetchCampusData,
-  type CampusGraphData,
-  type LoadCampusDataOptions,
-} from '../services/campusApi'
+import { fetchCampusData, type CampusGraphData } from '../services/campusApi'
 
 const data = ref<CampusGraphData | null>(null)
 const loadError = ref<string | null>(null)
 let pending: Promise<CampusGraphData | null> | null = null
-let activeSource: boolean | null = null
 
-/** Buildings to search: from the API/data when loaded, otherwise the static list. */
+/** Buildings to search: from the API when loaded, otherwise the static list. */
 const buildings = computed(() => data.value?.buildings ?? staticBuildings)
 
 /**
- * Loads campus data once per source mode (`useApi`). Never rejects: on failure
- * it records the error, keeps the static list, and resolves to null.
+ * Loads the data from the API, once. Never rejects: on failure it records the
+ * error, keeps the static list and resolves to null.
  */
-function load(options: LoadCampusDataOptions = {}): Promise<CampusGraphData | null> {
-  const useApi = options.useApi ?? import.meta.env?.VITE_USE_API !== 'false'
-
-  if (activeSource !== useApi) {
-    pending = null
-    activeSource = useApi
-  }
-
+function load(fetchFn?: typeof fetch): Promise<CampusGraphData | null> {
   if (!pending) {
-    pending = fetchCampusData({ ...options, useApi })
+    pending = fetchCampusData(fetchFn)
       .then((result) => {
         data.value = result
         loadError.value = null
@@ -43,8 +36,7 @@ function load(options: LoadCampusDataOptions = {}): Promise<CampusGraphData | nu
       })
       .catch((err: unknown) => {
         loadError.value = err instanceof Error ? err.message : String(err)
-        pending = null
-        activeSource = null
+        pending = null // allow a retry on the next call
         return null
       })
   }
@@ -61,7 +53,6 @@ function reset() {
   data.value = null
   loadError.value = null
   pending = null
-  activeSource = null
 }
 
 export function useCampusData() {

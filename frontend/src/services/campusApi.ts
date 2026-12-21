@@ -1,9 +1,18 @@
 /**
- * Loads the campus data (buildings, path intersections, pathway segments) either
- * from the backend API or from static GeoJSON files under public/ (copied to
- * dist/ on build), controlled by a boolean flag.
+ * From api THEN Loading from the file 
+ * 
+ * Loads the campus data (buildings, path intersections, pathway segments) from
+ * the backend API and turns it into what the map and the search box use:
+ *
+ * - a building list for the search panel,
+ * - a node list and walkway graph for the router,
+ * - a lookup from each building to the graph node nearest its outline.
+ *
+ * The API is served by the Pi's nginx under /api (the prefix is stripped before
+ * it reaches FastAPI), so the browser calls /api/buildings, /api/intersections
+ * and /api/pathways. Everything except the fetch is a plain function so it can
+ * be tested without a server.
  */
-import { buildings as staticBuildings } from '../data/buildings'
 import type { Building } from '../types/route'
 import type { Position, WalkwayFeature, WalkwaysGeoJSON } from './router'
 
@@ -50,17 +59,11 @@ export interface ApiPathway {
   allow_riders: boolean | null
   allow_vehicles: boolean | null
   ada_accessible: boolean
-  traffic_level?: 'low' | 'medium' | 'high' | null
-  on_street?: boolean | null
+  traffic_level?: 'low' | 'medium' | 'high' | null 
+    on_street?: boolean | null  
 }
 
-export interface LoadCampusDataOptions {
-  /** true = load from /api endpoints, false = load from static files in public/ */
-  useApi?: boolean
-  fetchFn?: typeof fetch
-}
-
-/** Everything the app needs, built from one set of API responses or static files. */
+/** Everything the app needs, built from one set of API responses. */
 export interface CampusGraphData {
   /** Buildings that have a path node nearby, sorted by name. Only these can be routed to. */
   buildings: Building[]
@@ -74,17 +77,6 @@ export interface CampusGraphData {
   nodeForBuilding: Record<string, string>
   /** The node dots as GeoJSON, for the debug layer. */
   nodesGeoJSON: { type: 'FeatureCollection'; features: unknown[] }
-}
-
-interface GeoJsonFeature {
-  type: 'Feature'
-  geometry?: { type?: string; coordinates?: unknown }
-  properties?: Record<string, unknown>
-}
-
-interface GeoJsonFeatureCollection {
-  type: 'FeatureCollection'
-  features?: GeoJsonFeature[]
 }
 
 // ---------------------------------------------------------------------------
@@ -150,13 +142,8 @@ export function closestNode(
   return best ? { node: best, distance: bestDist } : null
 }
 
-function publicUrl(file: string): string {
-  const base = import.meta.env?.BASE_URL ?? '/'
-  return `${base.endsWith('/') ? base : `${base}/`}${file.replace(/^\/+/, '')}`
-}
-
 // ---------------------------------------------------------------------------
-// Building the graph from API rows or static GeoJSON
+// Building the graph from API rows
 // ---------------------------------------------------------------------------
 
 /** Turns intersections into nodes. Rows without a Point location are skipped. */
@@ -166,24 +153,6 @@ export function toNodes(intersections: ApiIntersection[]): NodeRecord[] {
     const point = row.boundary?.type === 'Point' ? row.boundary.coordinates : null
     if (!isPosition(point)) continue
     nodes.push({ id: row.intersection_name, lon: point[0], lat: point[1], type: 'intersection' })
-  }
-  return nodes
-}
-
-/** Turns a Point FeatureCollection (such as public/nodes.geojson) into NodeRecords. */
-function geojsonNodesToRecords(fc: GeoJsonFeatureCollection): NodeRecord[] {
-  const nodes: NodeRecord[] = []
-  for (const f of fc.features ?? []) {
-    const coords = f.geometry?.coordinates
-    if (f.geometry?.type !== 'Point' || !isPosition(coords)) continue
-    const props = f.properties ?? {}
-    const id = String(props.id ?? props.node_id ?? props.intersection_name ?? nodes.length)
-    nodes.push({
-      id,
-      lon: coords[0],
-      lat: coords[1],
-      type: typeof props.type === 'string' ? props.type : 'intersection',
-    })
   }
   return nodes
 }
@@ -336,60 +305,12 @@ async function getList<T>(path: string, fetchFn: typeof fetch): Promise<T[]> {
   return data as T[]
 }
 
-/** Loads campus data from static files in public/ (served from dist/ in prod). */
-export async function loadStaticCampusData(
-  fetchFn: typeof fetch = fetch,
-): Promise<CampusGraphData> {
-  const [nodesRes, walkwaysRes] = await Promise.all([
-    fetchFn(publicUrl('nodes.geojson')),
-    fetchFn(publicUrl('walkways.geojson')),
-  ])
-  if (!nodesRes.ok || !walkwaysRes.ok) {
-    throw new Error(`Static graph fetch failed: ${nodesRes.status} / ${walkwaysRes.status}`)
-  }
-
-  const [nodesFc, walkwaysFc] = (await Promise.all([
-    nodesRes.json(),
-    walkwaysRes.json(),
-  ])) as [GeoJsonFeatureCollection, WalkwaysGeoJSON]
-
-  const nodes = geojsonNodesToRecords(nodesFc)
-  const walkways: WalkwaysGeoJSON = {
-    type: 'FeatureCollection',
-    features: (walkwaysFc.features ?? []) as WalkwayFeature[],
-  }
-  const sortedBuildings = [...staticBuildings].sort((a, b) => a.name.localeCompare(b.name))
-
-  return {
-    buildings: sortedBuildings,
-    nodes,
-    walkways,
-    bikeways: null,
-    nodeForBuilding: {},
-    nodesGeoJSON: {
-      type: 'FeatureCollection',
-      features: nodes.map((n) => ({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [n.lon, n.lat] },
-        properties: { node_id: n.id },
-      })),
-    },
-  }
-}
-
 /**
- * Fetches campus data from the API when `useApi` is true, or from static
- * GeoJSON files in `public/` when `useApi` is false.
+ * Fetches buildings, intersections and pathways from the API and builds the
+ * campus data. Rejects if any request fails or the graph comes back empty,
+ * so callers can fall back to the static data.
  */
-export async function fetchCampusData(
-  options: LoadCampusDataOptions = {},
-): Promise<CampusGraphData> {
-  const { useApi = false, fetchFn = fetch } = options
-
-  if (!useApi) {
-    return loadStaticCampusData(fetchFn)
-  }
-
+export async function fetchCampusData(fetchFn: typeof fetch = fetch): Promise<CampusGraphData> {
   const [buildings, intersections, pathways] = await Promise.all([
     getList<ApiBuilding>('/buildings', fetchFn),
     getList<ApiIntersection>('/intersections', fetchFn),

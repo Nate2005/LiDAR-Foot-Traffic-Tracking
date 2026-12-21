@@ -194,7 +194,7 @@ describe('fetchCampusData', () => {
 
   it('calls the three endpoints under /api and builds the data', async () => {
     const fetchFn = vi.fn(async (url: string) => respond(url)) as unknown as typeof fetch
-    const data = await fetchCampusData({ useApi: true, fetchFn })
+    const data = await fetchCampusData(fetchFn)
     const urls = vi.mocked(fetchFn).mock.calls.map((c) => c[0])
     expect(urls.sort()).toEqual(['/api/buildings', '/api/intersections', '/api/pathways'])
     expect(data.nodes).toHaveLength(39)
@@ -202,16 +202,16 @@ describe('fetchCampusData', () => {
 
   it('rejects on an HTTP error', async () => {
     const fetchFn = (async () => new Response('nope', { status: 500 })) as unknown as typeof fetch
-    await expect(fetchCampusData({ useApi: true, fetchFn })).rejects.toThrow(/HTTP 500/)
+    await expect(fetchCampusData(fetchFn)).rejects.toThrow(/HTTP 500/)
   })
 
   it('rejects when a response is not a list', async () => {
     const fetchFn = (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch
-    await expect(fetchCampusData({ useApi: true, fetchFn })).rejects.toThrow(/did not return a list/)
+    await expect(fetchCampusData(fetchFn)).rejects.toThrow(/did not return a list/)
   })
 
   it('rejects when the graph is empty', async () => {
     const fetchFn = (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch
-    await expect(fetchCampusData({ useApi: true, fetchFn })).rejects.toThrow(/no path graph/)
+    await expect(fetchCampusData(fetchFn)).rejects.toThrow(/no path graph/)
   })
 })
