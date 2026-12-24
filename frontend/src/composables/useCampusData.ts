@@ -3,8 +3,6 @@
 *From api THEN Loading from the file 
 
 
-
-
  * Shared campus data for the search box and the map.
  *
  * Starts with the static building list (so the search works immediately and

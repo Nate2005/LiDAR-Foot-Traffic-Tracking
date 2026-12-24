@@ -7,12 +7,13 @@
 - Map page. Creates the campus map on mount, forwards search results to it,
 - and removes it on unmount.
  */
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import rawStyle from '../styles/style-unr'
 
 import { createMap, type CampusMap } from '../services/map'
 import { useCampusData } from '../composables/useCampusData'
-import { closestNode } from '../services/campusApi'
+import { usePoiFilters } from '../composables/usePoiFilters'
+import { closestNode, fetchPoiData } from '../services/campusApi'
 import type { RouteRequest, TravelMode } from '../types/route'
 
 import SearchPanel from '../components/SearchPanel.vue'
@@ -26,6 +27,22 @@ const mapEl = ref<HTMLDivElement | null>(null)
 const campus = shallowRef<CampusMap | null>(null)
 
 const campusData = useCampusData()
+
+// Same poiVisible object the filter bar's buttons write to (see
+// usePoiFilters). Apply it to the map whenever it changes, and once more as
+// soon as the map itself becomes ready, in case a button was clicked before
+// createMap() resolved.
+const { poiVisible } = usePoiFilters()
+
+function applyPoiVisibility() {
+  if (!campus.value) return
+  for (const [layerId, visible] of Object.entries(poiVisible)) {
+    campus.value.setPoiLayerVisible(layerId, visible)
+  }
+}
+
+watch(poiVisible, applyPoiVisibility, { deep: true })
+watch(campus, applyPoiVisibility)
 
 /** A GPS fix farther than this from every path node is treated as "not on campus" (meters). */
 const MAX_LOCATION_METERS = 250
@@ -97,13 +114,25 @@ onMounted(async () => {
     console.error('Map container not rendered')
     return
   }
+
+  // Load the POI categories from the API first, same as the building/path
+  // graph below. Each category falls back to its own static GeoJSON file
+  // (see POI_LAYERS in services/map.ts) if this fails, so a POI API hiccup
+  // never blocks the map itself from loading.
+  let poiData: Awaited<ReturnType<typeof fetchPoiData>> | undefined
+  try {
+    poiData = await fetchPoiData()
+  } catch (err) {
+    console.warn('POI API fetch failed, falling back to static GeoJSON files:', err)
+  }
+
   try {
     // structuredClone so each mount gets its own copy of the style object,
     // since createMap adds to it.
     // Load the buildings and path graph from the API first. If that fails, the
     // map falls back to the static files and the search to the static list.
     const data = await campusData.load()
-    campus.value = await createMap(mapEl.value, structuredClone(rawStyle), data)
+    campus.value = await createMap(mapEl.value, structuredClone(rawStyle), data, poiData)
   } catch (err) {
     console.error('createMap failed:', err)
   }

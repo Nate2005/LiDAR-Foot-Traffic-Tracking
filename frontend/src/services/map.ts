@@ -14,7 +14,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import type { NodeId, RouteResult } from './router'
 import { loadNetworks, findRoute, type RoutingNetworks } from './routing'
 import { loadRouter } from './router'
-import type { NodeRecord, CampusGraphData } from './campusApi'
+import type { NodeRecord, CampusGraphData, PointCollection } from './campusApi'
 import type { TravelMode } from '../types/route'
 
 /** Route line color for each mode. ADA takes priority over the mode color. */
@@ -36,6 +36,32 @@ function routeColor(mode: TravelMode, ada: boolean): string {
   return ada ? ROUTE_COLORS.ada : ROUTE_COLORS[mode]
 }
 
+/** One filterable point-of-interest layer (restrooms, AEDs, etc.). */
+export interface PoiLayerConfig {
+  /** Also used as the MapLibre source id and layer id. */
+  id: string
+  /** Shown on the filter bar button. */
+  label: string
+  /** Dot color for this category, also used for the filter bar button. */
+  color: string
+  /** Where the GeoJSON FeatureCollection of Point features is served from. */
+  url: string
+  /** Whether the layer starts out visible. */
+  visible: boolean
+}
+
+/**
+ * The POI categories shown on the map. Edit this list to add/remove a
+ * category. MapView.vue imports this to build its filter bar, so the bar
+ * stays in sync with whatever is actually drawn on the map.
+ */
+export const POI_LAYERS: PoiLayerConfig[] = [
+  { id: 'poi-restrooms', label: 'Restrooms', color: '#2d7dd2', url: '/restrooms.geojson', visible: true },
+  { id: 'poi-lactation', label: 'Lactation Spots', color: '#9b59b6', url: '/lactation-spots.geojson', visible: true },
+  { id: 'poi-aeds', label: 'AEDs', color: '#e63946', url: '/aeds.geojson', visible: true },
+  { id: 'poi-emergency-phones', label: 'Emergency Phones', color: '#f4a100', url: '/emergency-phones.geojson', visible: true },
+]
+
 /** The object returned by createMap(). The page uses it to control the map. */
 export interface CampusMap {
   /** The underlying MapLibre instance. Call map.remove() when the page unmounts. */
@@ -48,6 +74,8 @@ export interface CampusMap {
   clear(): void
   /** Shows a short message in the status box (for example "No route found"). */
   showMessage(text: string): void
+  /** Shows or hides one POI category by id (see POI_LAYERS), e.g. 'poi-restrooms'. */
+  setPoiLayerVisible(layerId: string, visible: boolean): void
 }
 
 /** A map click farther than this from any node is ignored (meters). */
@@ -112,7 +140,8 @@ function toFeature(route: RouteResult | null) {
 export async function createMap(
   container: string | HTMLElement,
   style: StyleSpecification,
-  data?: CampusGraphData | null
+  data?: CampusGraphData | null,
+  poiData?: Record<string, PointCollection> | null,
 ): Promise<CampusMap> {
   // Use the graph loaded from the API when given. Otherwise load the
   // routing files from the static folder, as before.
@@ -325,6 +354,37 @@ export async function createMap(
     draw()
   })
 
+  /**
+   * Adds one colored-dot source/layer per POI category in POI_LAYERS. Uses
+   * the fetched collection from the API when there is one for that category;
+   * otherwise falls back to the static GeoJSON file at layer.url, the same
+   * way the walkway/node layers fall back when `data` isn't given.
+   */
+  function addPoiLayers(map: maplibregl.Map) {
+    for (const layer of POI_LAYERS) {
+      const source = poiData?.[layer.id] ?? layer.url
+      map.addSource(layer.id, { type: 'geojson', data: source })
+      map.addLayer({
+        id: layer.id,
+        type: 'circle',
+        source: layer.id,
+        layout: { visibility: layer.visible ? 'visible' : 'none' },
+        paint: {
+          'circle-radius': 5,
+          'circle-color': layer.color,
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#ffffff',
+        },
+      })
+    }
+  }
+
+  /** Shows or hides one POI category by id. No-op if the layer isn't loaded yet. */
+  function setPoiLayerVisible(layerId: string, visible: boolean) {
+    if (!map.getLayer(layerId)) return
+    map.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none')
+  }
+
   /** Adds the campus data layers and the route and selection layers. */
   function addGraphLayers(map: maplibregl.Map) {
     // Blue walkway lines (drawn beneath the nodes).
@@ -386,6 +446,8 @@ export async function createMap(
       }
     })
 
+    addPoiLayers(map)
+
     draw()
   }
 
@@ -404,5 +466,5 @@ export async function createMap(
 
   map.addControl(new maplibregl.NavigationControl(), 'top-right')
 
-  return { map, showRoute, setOptions, clear, showMessage }
+  return { map, showRoute, setOptions, clear, showMessage, setPoiLayerVisible }
 }

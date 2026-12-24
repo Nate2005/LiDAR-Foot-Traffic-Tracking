@@ -62,10 +62,40 @@
       <span>No streets</span>
     </button>
   </div>
+
+  <div class="poi-filter-row" role="group" aria-label="Map point filters">
+    <button
+      type="button"
+      class="poi-pill poi-pill--all"
+      :class="{ active: allPoiOn }"
+      :aria-pressed="allPoiOn"
+      aria-label="Show all map points"
+      title="Show all"
+      @click="showAllPoi"
+    >
+      All
+    </button>
+    <button
+      v-for="layer in POI_LAYERS"
+      :key="layer.id"
+      type="button"
+      class="poi-pill"
+      :class="{ active: isPoiActive(layer.id) }"
+      :style="{ '--poi-color': layer.color }"
+      :aria-pressed="isPoiActive(layer.id)"
+      :aria-label="layer.label"
+      :title="layer.label"
+      @click="togglePoi(layer.id)"
+    >
+      {{ layer.label }}
+    </button>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { useRouteFilters } from '../composables/useRouteFilters'
+import { usePoiFilters } from '../composables/usePoiFilters'
+import { POI_LAYERS } from '../services/map'
 import type { TravelMode } from '../types/route'
 
 const mode = defineModel<TravelMode>('mode', { default: 'walking' })
@@ -73,6 +103,11 @@ const ada = defineModel<boolean>('ada', { default: false })
 const avoidStreets = defineModel<boolean>('avoidStreets', { default: false })
 
 const { isActive, setMode, toggleAda, toggleAvoidStreets } = useRouteFilters(mode, ada, avoidStreets)
+
+// Shared state: MapView's watcher reads the same poiVisible object these
+// buttons write to, so no prop or event has to carry the change through
+// SearchPanel.vue.
+const { isPoiActive, togglePoi, showAllPoi, allPoiOn } = usePoiFilters()
 </script>
 
 <style scoped>
@@ -141,6 +176,50 @@ const { isActive, setMode, toggleAda, toggleAvoidStreets } = useRouteFilters(mod
 }
 
 .pill:focus-visible {
+  outline: 2px solid var(--unr-blue);
+  outline-offset: 2px;
+}
+
+.poi-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.poi-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 1.5px solid var(--poi-color, var(--unr-blue));
+  background: var(--unr-white);
+  color: var(--poi-color, var(--unr-blue));
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.poi-pill:hover {
+  background: color-mix(in srgb, var(--poi-color, var(--unr-blue)) 14%, var(--unr-white));
+}
+
+.poi-pill.active {
+  background: var(--poi-color, var(--unr-blue));
+  border-color: var(--poi-color, var(--unr-blue));
+  color: var(--unr-white);
+}
+
+.poi-pill--all {
+  --poi-color: var(--unr-blue);
+}
+
+.poi-pill:focus-visible {
   outline: 2px solid var(--unr-blue);
   outline-offset: 2px;
 }

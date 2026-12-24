@@ -12,7 +12,22 @@
  * it reaches FastAPI), so the browser calls /api/buildings, /api/intersections
  * and /api/pathways. Everything except the fetch is a plain function so it can
  * be tested without a server.
- */
+ 
+
+
+New for CampusApis:
+
+campusApi.ts added, right next to getList/fetchCampusData:
+* PointCollection, the GeoJSON FeatureCollection-of-Points shape.
+* POI_ENDPOINTS, maps each POI_LAYERS[].id (poi-restrooms, poi-lactation, poi-aeds, poi-emergency-phones) to its API path (/restrooms, /lactation-spots, /aeds, /emergency-phones).
+* getPointCollection(), the POI counterpart to getList(): fetches one endpoint, throws on a bad response or wrong shape.
+* fetchPoiData(), the POI counterpart to fetchCampusData(): fetches all four in parallel, returns them keyed by layer id.
+
+need the backend to actually serve /api/restrooms, /api/lactation-spots, /api/aeds, /api/emergency-phones 
+as GeoJSON FeatureCollections for this to do anything beyond the existing static-file fallback
+
+
+*/
 import type { Building } from '../types/route'
 import type { Position, WalkwayFeature, WalkwaysGeoJSON } from './router'
 
@@ -61,6 +76,27 @@ export interface ApiPathway {
   ada_accessible: boolean
   traffic_level?: 'low' | 'medium' | 'high' | null 
     on_street?: boolean | null  
+}
+
+/** A GeoJSON FeatureCollection of Point features — the shape every POI layer (restrooms, AEDs, ...) uses. */
+export interface PointCollection {
+  type: 'FeatureCollection'
+  features: Array<{
+    type: 'Feature'
+    properties: Record<string, unknown>
+    geometry: { type: 'Point'; coordinates: [number, number] }
+  }>
+}
+
+/**
+ * API path for each POI category, keyed the same way as POI_LAYERS[].id in
+ * services/map.ts so a fetched collection can be looked up by that id directly.
+ */
+const POI_ENDPOINTS: Record<string, string> = {
+  'poi-restrooms': '/restrooms',
+  'poi-lactation': '/lactation-spots',
+  'poi-aeds': '/aeds',
+  'poi-emergency-phones': '/emergency-phones',
 }
 
 /** Everything the app needs, built from one set of API responses. */
@@ -303,6 +339,31 @@ async function getList<T>(path: string, fetchFn: typeof fetch): Promise<T[]> {
     throw new Error(`${API_BASE}${path} did not return a list`)
   }
   return data as T[]
+}
+
+/** GETs one API endpoint and returns the parsed GeoJSON FeatureCollection. Throws on a network, HTTP, or shape error. */
+async function getPointCollection(path: string, fetchFn: typeof fetch): Promise<PointCollection> {
+  const response = await fetchFn(`${API_BASE}${path}`, { headers: { Accept: 'application/json' } })
+  if (!response.ok) {
+    throw new Error(`Could not load ${API_BASE}${path}: HTTP ${response.status}`)
+  }
+  const data: unknown = await response.json()
+  if (!data || typeof data !== 'object' || (data as PointCollection).type !== 'FeatureCollection') {
+    throw new Error(`${API_BASE}${path} did not return a FeatureCollection`)
+  }
+  return data as PointCollection
+}
+
+/**
+ * Fetches every POI category (see POI_ENDPOINTS) from the API in parallel,
+ * keyed by the same id POI_LAYERS uses in services/map.ts. Rejects if any one
+ * request fails, so the caller can fall back to the static GeoJSON files the
+ * same way fetchCampusData's caller falls back to the static graph files.
+ */
+export async function fetchPoiData(fetchFn: typeof fetch = fetch): Promise<Record<string, PointCollection>> {
+  const entries = Object.entries(POI_ENDPOINTS)
+  const collections = await Promise.all(entries.map(([, path]) => getPointCollection(path, fetchFn)))
+  return Object.fromEntries(entries.map(([id], i) => [id, collections[i]!]))
 }
 
 /**
